@@ -45,9 +45,10 @@ interface InputProps {
   value?: string | number;
   onChange?: (value: string) => void;
   name?: string;
+  disabled?: boolean;
 }
 
-export const Input = ({ label, placeholder, type = 'text', icon: Icon, value, onChange, name }: InputProps) => {
+export const Input = ({ label, placeholder, type = 'text', icon: Icon, value, onChange, name, disabled }: InputProps) => {
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     onChange?.(event.target.value);
   };
@@ -63,7 +64,8 @@ export const Input = ({ label, placeholder, type = 'text', icon: Icon, value, on
           value={value}
           onChange={handleChange}
           placeholder={placeholder}
-          className={`w-full bg-white/5 border border-white/10 rounded-xl py-4 ${Icon ? 'pl-12' : 'px-4'} pr-4 focus:outline-none focus:border-neon-green/50 transition-colors placeholder:text-white/20`}
+          disabled={disabled}
+          className={`w-full bg-white/5 border border-white/10 rounded-xl py-4 ${Icon ? 'pl-12' : 'px-4'} pr-4 focus:outline-none focus:border-neon-green/50 transition-colors placeholder:text-white/20 disabled:opacity-60 disabled:cursor-not-allowed`}
         />
       </div>
     </div>

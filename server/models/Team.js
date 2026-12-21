@@ -61,6 +61,7 @@ const teamSchema = new mongoose.Schema(
     bowlersCount: { type: Number, default: 0 },
     allRoundersCount: { type: Number, default: 0 },
     foreignCount: { type: Number, default: 0 },
+    wicketkeepersCount: { type: Number, default: 0 },
     totalPoints: { type: Number, default: 0 },
     isEliminated: { type: Boolean, default: false },
   },

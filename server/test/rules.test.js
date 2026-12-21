@@ -42,7 +42,7 @@ function room(t, {
 }
 
 test('the final legal squad closes the auction even with ten extra players', async (t) => {
-  const pool = [player('keeper', 'Wicketkeeper-Batsman'), player('bat')];
+  const pool = [player('keeper', 'Wicketkeeper-Batsman'), player('bat', 'Wicketkeeper-Batsman')];
   for (let i = 0; i < 10; i++) pool.push(player('extra' + i));
   const { start, bid, sell, state } = room(t, { pool });
   await start('keeper');
@@ -62,7 +62,7 @@ test('the final legal squad closes the auction even with ten extra players', asy
 
 test('wicketkeeper-batsmen count against the role limit and the last elimination ends play', async (t) => {
   const { start, bid, sell, state } = room(t, { teams: ['red'], bowlers: 1 });
-  for (const id of ['bat', 'keeper']) {
+  for (const id of ['keeper', 'bat']) {
     await start(id);
     await bid('red');
     await sell();
@@ -75,7 +75,7 @@ test('wicketkeeper-batsmen count against the role limit and the last elimination
 test('the overseas cap applies on both bid and sale, and a domestic purchase remains legal', async (t) => {
   const { start, bid, sell, state } = room(t, {
     bowlers: 1, maxForeignPlayers: 1,
-    pool: [player('first', 'Batsman', true), player('second', 'Bowler', true), player('local', 'Bowler')],
+    pool: [player('first', 'Wicketkeeper-Batsman', true), player('second', 'Bowler', true), player('local', 'Bowler')],
   });
   await start('first');
   await bid('red');
@@ -126,11 +126,11 @@ test('prices use whole lakhs and a budget below the cheapest next bid closes pla
 test('the host can only finish between rounds, and a manual round has no deadline', async (t) => {
   const { start, state } = room(t);
   await assert.rejects(finishAuction(serverId), /not live/);
-  await start('bat');
+  await start('keeper');
   assert.equal(state().currentAuction.endsAt, null);
   await assert.rejects(finishAuction(serverId), /active player/);
   await resolveCurrentPlayer({ serverId, outcome: 'unsold' });
-  assert.equal(state().playerPool.find((p) => p.id === 'bat').status, 'available');
+  assert.equal(state().playerPool.find((p) => p.id === 'keeper').status, 'available');
   assert.equal(state().status, 'live');
   await finishAuction(serverId);
   assert.equal(state().status, 'finished');
@@ -138,13 +138,29 @@ test('the host can only finish between rounds, and a manual round has no deadlin
 
 test('expired bids fail and an unsold round clears the deadline', async (t) => {
   const { start, bid, state } = room(t, { autoTimer: true });
-  await start('bat');
+  await start('keeper');
   assert.ok(state().currentAuction.endsAt > Date.now());
   state().currentAuction.endsAt = new Date(Date.now() - 1);
   await assert.rejects(bid('red'), /expired/);
   await settleCurrentPlayer(serverId);
   assert.equal(state().soldPlayers.length, 0);
   assert.equal(state().currentAuction.endsAt, null);
+});
+
+test('a team cannot fill its squad without a wicketkeeper', async (t) => {
+  const { start, bid, sell, state } = room(t, {
+    teams: ['red'], batsmen: 1, bowlers: 1,
+    pool: [player('bat'), player('bowl', 'Bowler'), player('keeper', 'Wicketkeeper-Batsman')],
+  });
+  await start('bowl');
+  await bid('red');
+  await sell();
+  await assert.rejects(start('bat'), /eligible team/);
+  await start('keeper');
+  await bid('red');
+  await sell();
+  assert.equal(state().teams[0].wicketkeepersCount, 1);
+  assert.equal(state().status, 'finished');
 });
 
 const response = {

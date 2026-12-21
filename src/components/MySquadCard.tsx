@@ -48,6 +48,12 @@ export const MySquadCard = ({
           </p>
         </div>
         <div>
+          <p className="uppercase tracking-widest mb-1">Wicketkeepers</p>
+          <p className="text-base font-black text-white">
+            {(team?.wicketkeepersCount ?? 0)} / min {roleRules.wicketkeepers ?? 1}
+          </p>
+        </div>
+        <div>
           <p className="uppercase tracking-widest mb-1">Overseas</p>
           <p className="text-base font-black text-white">
             {formatRoleLimit(team?.foreignCount, maxForeign)}

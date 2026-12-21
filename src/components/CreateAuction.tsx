@@ -45,8 +45,13 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
       batsmen: Number(formValues.batsmen),
       bowlers: Number(formValues.bowlers),
       allRounders: Number(formValues.allRounders),
+      wicketkeepers: 1,
     };
     const totalRolePlayers = roleRules.batsmen + roleRules.bowlers + roleRules.allRounders;
+    if (roleRules.batsmen < 1) {
+      setError('At least 1 batsman slot is required because the mandatory wicketkeeper counts as a batsman.');
+      return;
+    }
 
     if (![teams, playersPerTeam].every((n) => Number.isInteger(n) && n > 0)) {
       setError('Team count and players per team must be positive whole numbers.');
@@ -161,14 +166,15 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
               <Input label="Max Foreign" placeholder="8" value={formValues.maxForeign} onChange={handleChange('maxForeign')} />
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Min Wicketkeepers" placeholder="1" value="1" disabled />
               <Input label="Batsmen" placeholder="5" value={formValues.batsmen} onChange={handleChange('batsmen')} />
               <Input label="Bowlers" placeholder="5" value={formValues.bowlers} onChange={handleChange('bowlers')} />
               <Input label="All-rounders" placeholder="3" value={formValues.allRounders} onChange={handleChange('allRounders')} />
             </div>
 
             <p className="text-xs text-white/60">
-              Wicketkeeper-batsmen count as batsmen. Exceeding a role limit eliminates the team.
+              Every team must have at least 1 wicketkeeper (fixed). Wicketkeeper-batsmen count as batsmen, so at least 1 batsman slot is needed. Exceeding a role limit eliminates the team.
               Leave Max Foreign blank to allow domestic players only.
             </p>
             <div className="pt-4 space-y-4">

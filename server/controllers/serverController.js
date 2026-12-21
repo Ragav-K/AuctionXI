@@ -27,6 +27,12 @@ const toLakhs = (crores) => {
   return Number.isSafeInteger(lakhs) && Math.abs(lakhs - crores * 100) < 1e-7 ? lakhs : NaN;
 };
 
+// Every squad must include at least this many wicketkeepers. Fixed, not host-editable.
+const MIN_WICKETKEEPERS = 1;
+
+const isWicketkeeper = (player) =>
+  (player?.role ?? '').trim().toLowerCase().startsWith('wicketkeeper');
+
 const ROLE_LABEL_MAP = {
   batsmen: 'Batsman',
   bowlers: 'Bowler',
@@ -122,6 +128,7 @@ const normalizeRoleRules = (roleRules = {}) => ({
   allRounders: normalizeNumber(
     roleRules.allRounders ?? roleRules.allrounders ?? roleRules.AllRounders ?? 0
   ),
+  wicketkeepers: MIN_WICKETKEEPERS,
 });
 
 const normalizeAuctionRules = (input = {}) => ({
@@ -137,6 +144,9 @@ const validateRoleDistribution = (roleRules, playersPerTeam) => {
       throw new RuleError('Role counts must be non-negative whole numbers');
     }
   });
+  if (roleRules.batsmen < MIN_WICKETKEEPERS) {
+    throw new RuleError('Wicketkeepers count as batsmen, so at least 1 batsman slot is required');
+  }
   const totalRoleSlots =
     (roleRules.batsmen ?? 0) + (roleRules.bowlers ?? 0) + (roleRules.allRounders ?? 0);
   if (totalRoleSlots !== playersPerTeam) {
@@ -194,7 +204,21 @@ const buildAuctionPool = async (rules) => {
       throw new RuleError(`Not enough ${label} players. Required ${needed}, found ${pool.length}.`);
     }
     const domestic = pool.filter((player) => !player.isForeign).length;
-    return { key, pool, needed, minimumForeign: Math.max(0, needed - domestic) };
+    let minimumForeign = Math.max(0, needed - domestic);
+    let keepers = [];
+    if (key === 'batsmen') {
+      const wkNeeded = teams * MIN_WICKETKEEPERS;
+      const wkPool = pool.filter(isWicketkeeper);
+      if (wkPool.length < wkNeeded) {
+        throw new RuleError(`Not enough wicketkeepers. Required ${wkNeeded}, found ${wkPool.length}.`);
+      }
+      const wkDomestic = wkPool.filter((player) => !player.isForeign);
+      const wkForeign = wkPool.filter((player) => player.isForeign);
+      keepers = [...shuffle(wkDomestic), ...shuffle(wkForeign)].slice(0, wkNeeded);
+      const keeperForeign = keepers.filter((player) => player.isForeign).length;
+      minimumForeign = Math.max(minimumForeign, keeperForeign);
+    }
+    return { key, pool, needed, minimumForeign, keepers };
   });
 
   const requiredForeign = roles.reduce((total, role) => total + role.minimumForeign, 0);
@@ -206,11 +230,17 @@ const buildAuctionPool = async (rules) => {
   }
 
   const selected = new Set();
-  for (const { pool, needed, minimumForeign } of shuffle(roles)) {
+  for (const { pool, needed, minimumForeign, keepers } of shuffle(roles)) {
     let allocated = 0;
     let foreign = 0;
+    keepers.forEach((player) => {
+      selected.add(player);
+      allocated += 1;
+      if (player.isForeign) foreign += 1;
+    });
     for (const player of shuffle(pool)) {
       if (allocated === needed) break;
+      if (selected.has(player)) continue;
       if (player.isForeign && foreign >= minimumForeign + spareForeign) continue;
       selected.add(player);
       allocated += 1;
@@ -245,10 +275,12 @@ const updateTeamMetrics = (team, roleRules = {}) => {
     bowlersCount: 0,
     allRoundersCount: 0,
     foreignCount: 0,
+    wicketkeepersCount: 0,
   };
 
   (team.players ?? []).forEach((player) => {
     if (player.isForeign) counters.foreignCount += 1;
+    if (isWicketkeeper(player)) counters.wicketkeepersCount += 1;
     const role = getRoleKey(player.role);
     if (role) {
       counters[`${role}Count`] += 1;
@@ -259,6 +291,7 @@ const updateTeamMetrics = (team, roleRules = {}) => {
   team.bowlersCount = counters.bowlersCount;
   team.allRoundersCount = counters.allRoundersCount;
   team.foreignCount = counters.foreignCount;
+  team.wicketkeepersCount = counters.wicketkeepersCount;
   team.totalPoints = (team.players ?? []).reduce((sum, player) => sum + (player.points ?? 0), 0);
   team.isEliminated =
     team.isEliminated ||
@@ -312,6 +345,12 @@ const purchaseError = (server, team, player, priceLakhs) => {
   if (team.players.length >= (rules.playersPerTeam ?? rules.maxPlayers)) return 'Your squad is full';
   if (player.isForeign && team.foreignCount >= (rules.maxForeignPlayers ?? rules.maxForeign)) {
     return 'Your team has reached its foreign player limit';
+  }
+  // Keep one slot open until the team has its required wicketkeeper.
+  const keepers = team.players.filter(isWicketkeeper).length;
+  const slotsAfter = (rules.playersPerTeam ?? rules.maxPlayers) - team.players.length - 1;
+  if (!isWicketkeeper(player) && keepers < MIN_WICKETKEEPERS && slotsAfter < MIN_WICKETKEEPERS - keepers) {
+    return 'Your squad needs at least 1 wicketkeeper';
   }
   if (!(toLakhs(team.budget) >= priceLakhs)) return 'Insufficient budget';
   return null;

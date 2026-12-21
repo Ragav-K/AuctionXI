@@ -66,6 +66,7 @@ const normalizeTeam = (team: Team | (Team & { _id?: string })) => ({
   batsmenCount: team.batsmenCount ?? 0,
   bowlersCount: team.bowlersCount ?? 0,
   allRoundersCount: team.allRoundersCount ?? 0,
+  wicketkeepersCount: team.wicketkeepersCount ?? 0,
   foreignCount: team.foreignCount ?? 0,
   totalPoints: team.totalPoints ?? 0,
   isEliminated: team.isEliminated ?? false,
@@ -102,6 +103,7 @@ const mergeRoleRules = (primary?: Partial<RoleRules>, fallback?: Partial<RoleRul
   batsmen: primary?.batsmen ?? fallback?.batsmen ?? 0,
   bowlers: primary?.bowlers ?? fallback?.bowlers ?? 0,
   allRounders: primary?.allRounders ?? fallback?.allRounders ?? 0,
+  wicketkeepers: 1,
 });
 
 const mapServerToState = (server: ServerState) => {

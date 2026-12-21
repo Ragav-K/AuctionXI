@@ -15,6 +15,10 @@ const roleRuleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    wicketkeepers: {
+      type: Number,
+      default: 1,
+    },
   },
   { _id: false }
 );

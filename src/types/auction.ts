@@ -12,6 +12,7 @@ export interface Team {
   bowlersCount?: number;
   allRoundersCount?: number;
   foreignCount?: number;
+  wicketkeepersCount?: number;
   totalPoints?: number;
   isEliminated?: boolean;
 }
@@ -51,6 +52,7 @@ export interface RoleRules {
   batsmen: number;
   bowlers: number;
   allRounders: number;
+  wicketkeepers?: number;
 }
 
 export interface AuctionRules {
