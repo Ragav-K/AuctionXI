@@ -1,117 +1,107 @@
 import { useEffect } from 'react';
-import { initSocket, getSocket } from '../lib/socket';
+import { getSocket, initSocket } from '../lib/socket';
 import { useAuctionStore } from '../store/auctionStore';
 import type { AuctionResolution, CurrentAuction, ServerState } from '../types/auction';
 
+type RoomEvent = { serverId: string };
+type RoomError = RoomEvent & { message: string; code?: string };
+type RoundResult = RoomEvent & {
+  currentAuction: CurrentAuction | null;
+  resolution?: AuctionResolution | null;
+};
+
 export const useAuctionSocket = () => {
-  const {
-    serverId,
-    user,
-    handleServerUpdate,
-    handleBidUpdate,
-    handleTimerUpdate,
-    handleAuctionUpdate,
-    handleAuctionEnded,
-    setSocketConnected,
-  } = useAuctionStore((state) => ({
-    serverId: state.serverId,
-    user: state.user,
-    handleServerUpdate: state.handleServerUpdate,
-    handleBidUpdate: state.handleBidUpdate,
-    handleTimerUpdate: state.handleTimerUpdate,
-    handleAuctionUpdate: state.handleAuctionUpdate,
-    handleAuctionEnded: state.handleAuctionEnded,
-    setSocketConnected: state.setSocketConnected,
-  }));
+  const serverId = useAuctionStore((state) => state.serverId);
+  const token = useAuctionStore((state) => state.token);
 
   useEffect(() => {
-    if (!serverId || !user) {
-      return;
-    }
+    if (!serverId || !token) return;
 
     const socket = initSocket();
-    if (!socket.connected) {
-      socket.connect();
-    }
+    const active = (event: RoomEvent) => {
+      const state = useAuctionStore.getState();
+      return event.serverId === serverId && state.serverId === serverId && state.token === token;
+    };
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const join = () => {
+      clearTimeout(retry);
+      if (socket.connected && active({ serverId })) socket.emit('rejoinRoom', { serverId, token });
+    };
+    const joined = (event: RoomEvent) => {
+      if (!active(event)) return;
+      clearTimeout(retry);
+      const state = useAuctionStore.getState();
+      state.setRoomError(null);
+      state.setSocketConnected(true);
+    };
+    const disconnect = () => {
+      clearTimeout(retry);
+      if (active({ serverId })) useAuctionStore.getState().setSocketConnected(false);
+    };
+    // Every mutation sends a complete snapshot. Only ticks and results need extra data.
+    const update = (event: ServerState) => {
+      if (active(event)) useAuctionStore.getState().handleServerUpdate(event);
+    };
+    const timer = (event: RoomEvent & { timer: number }) => {
+      if (active(event)) useAuctionStore.getState().handleTimerUpdate(event.timer);
+    };
+    const ended = (event: RoundResult) => {
+      if (active(event)) useAuctionStore.getState().handleAuctionEnded(event);
+    };
+    const error = (event: RoomError) => {
+      if (!active(event)) return;
+      const state = useAuctionStore.getState();
+      if (event.code === 'JOIN_FAILED') state.clearState();
+      if (event.code === 'RETRY_JOIN') {
+        clearTimeout(retry);
+        retry = setTimeout(join, 3000);
+      }
+      state.setRoomError(event.message);
+    };
 
-    const onServerUpdate = (payload: ServerState) => handleServerUpdate(payload);
-    const onAuctionStarted = (payload: CurrentAuction) => {
-      console.log('Auction started payload:', payload);
-      handleAuctionUpdate(payload);
-    };
-    const onAuctionEnded = (payload: {
-      currentAuction: CurrentAuction | null;
-      resolution?: AuctionResolution | null;
-    }) => {
-      console.log('Auction ended payload:', payload);
-      handleAuctionEnded(payload);
-    };
-    const onBidUpdate = (payload: { currentBid: number; highestBidder: any; bidHistory: any[] }) =>
-      handleBidUpdate(payload);
-    const onTimerUpdate = (payload: { timer: number }) => handleTimerUpdate(payload.timer);
-    const onServerError = (message: { message: string }) => {
-      console.error(message.message);
-    };
-    const joinCurrentServer = () => {
-      socket.emit('joinServer', { serverId, user });
-    };
-    const onConnect = () => {
-      setSocketConnected(true);
-      socket.emit('rejoinRoom', { serverId, user });
-    };
-    const onDisconnect = () => setSocketConnected(false);
-
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
-    socket.on('serverUpdate', onServerUpdate);
-    socket.on('auctionStarted', onAuctionStarted);
-    socket.on('auctionEnded', onAuctionEnded);
-    socket.on('bidUpdate', onBidUpdate);
-    socket.on('timerUpdate', onTimerUpdate);
-    socket.on('serverError', onServerError);
-
-    joinCurrentServer();
+    socket.on('connect', join);
+    socket.on('disconnect', disconnect);
+    socket.on('roomJoined', joined);
+    socket.on('serverUpdate', update);
+    socket.on('timerUpdate', timer);
+    socket.on('auctionEnded', ended);
+    socket.on('serverError', error);
+    if (socket.connected) join();
+    else socket.connect();
 
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
-      socket.off('serverUpdate', onServerUpdate);
-      socket.off('auctionStarted', onAuctionStarted);
-      socket.off('auctionEnded', onAuctionEnded);
-      socket.off('bidUpdate', onBidUpdate);
-      socket.off('timerUpdate', onTimerUpdate);
-      socket.off('serverError', onServerError);
+      clearTimeout(retry);
+      socket.off('connect', join);
+      socket.off('disconnect', disconnect);
+      socket.off('roomJoined', joined);
+      socket.off('serverUpdate', update);
+      socket.off('timerUpdate', timer);
+      socket.off('auctionEnded', ended);
+      socket.off('serverError', error);
+      if (socket.connected) socket.emit('leaveRoom', { serverId });
+      socket.disconnect();
     };
-  }, [
-    serverId,
-    user,
-    handleServerUpdate,
-    handleBidUpdate,
-    handleTimerUpdate,
-    handleAuctionUpdate,
-    handleAuctionEnded,
-    setSocketConnected,
-  ]);
+  }, [serverId, token]);
 };
 
-export const emitBid = (amount: number) => {
+// Never buffer auction actions during reconnects. A later round might have started.
+const sendAction = (event: string, payload: Record<string, unknown> = {}) => {
   const socket = getSocket();
-  const { serverId, user } = useAuctionStore.getState();
-  if (!serverId || !user?.teamId) return;
-  socket?.emit('placeBid', {
-    serverId,
-    amount,
-    teamId: user.teamId,
-  });
+  const { serverId, socketConnected, setRoomError } = useAuctionStore.getState();
+  if (!serverId || !socketConnected || !socket?.connected) {
+    setRoomError('Connection lost. Wait for the room to reconnect and try again.');
+    return;
+  }
+  setRoomError(null);
+  socket.emit(event, { serverId, ...payload });
 };
 
-export const emitInitAuction = (playerId: string, basePrice: number) => {
-  const socket = getSocket();
-  const { serverId } = useAuctionStore.getState();
-  if (!serverId) return;
-  socket?.emit('initAuction', {
-    serverId,
-    playerId,
-    basePrice,
-  });
-};
+export const emitBid = (amount: number, playerId?: string) =>
+  sendAction('placeBid', { amount, playerId });
+
+export const emitInitAuction = (playerId: string, basePrice: number) =>
+  sendAction('initAuction', { playerId, basePrice });
+
+export const emitSellPlayer = (playerId?: string) => sendAction('sellPlayer', { playerId });
+export const emitUnsoldPlayer = (playerId?: string) => sendAction('unsoldPlayer', { playerId });
+export const emitFinishAuction = () => sendAction('finishAuction');

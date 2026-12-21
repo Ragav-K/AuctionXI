@@ -3,8 +3,11 @@ import { motion } from 'motion/react';
 import { Gavel, Plus, ArrowRight } from 'lucide-react';
 import { Button } from './shared';
 import type { Screen } from '../types/auction';
+import { useAuctionStore } from '../store/auctionStore';
 
 export const Home = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) => {
+  const recentRoom = useAuctionStore((state) => state.recentRoom);
+  const roomError = useAuctionStore((state) => state.roomError);
   return (
     <div className="min-h-screen flex flex-col items-center justify-center relative overflow-hidden px-4">
       {/* Background Decorative Elements */}
@@ -33,6 +36,7 @@ export const Home = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) =
           The ultimate multiplayer cricket auction experience. Build your dream XI.
         </p>
 
+        {roomError && <p role="alert" className="mb-5 text-red-300">{roomError}</p>}
         <div className="flex flex-col md:flex-row gap-6 justify-center items-center">
           <Button 
             variant="primary" 
@@ -53,6 +57,17 @@ export const Home = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) =
             Join Auction
           </Button>
         </div>
+        {recentRoom && (
+          <button
+            className="mt-6 text-sm text-neon-green hover:underline"
+            onClick={() => {
+              useAuctionStore.getState().resumeRoom();
+              onNavigate('lobby');
+            }}
+          >
+            Return to room {recentRoom.serverId}
+          </button>
+        )}
       </motion.div>
 
       {/* Stats / Footer info */}

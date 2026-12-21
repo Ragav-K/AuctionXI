@@ -3,18 +3,56 @@ import {
   createServer,
   joinServer,
   getServerState,
-  startAuction,
-  placeBid,
   getPlayersByCategory,
 } from '../controllers/serverController.js';
+import { ServerModel } from '../models/Server.js';
+import { authenticateRoom, verifyRoomPassword } from '../services/roomAuth.js';
 
 const router = Router();
 
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+const requireSession = async (req, res, next) => {
+  const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  try {
+    res.locals.room = (await authenticateRoom(req.params.serverId, token)).server;
+    next();
+  } catch (error) {
+    if (error.code !== 'INVALID_SESSION') return next(error);
+    res.status(401).json({ message: 'Please rejoin the room.' });
+  }
+};
+
+// The team setup form needs occupied colours, never the room or its credentials.
+router.post('/lookup', async (req, res, next) => {
+  try {
+    const { serverId, serverPassword } = req.body ?? {};
+    if (typeof serverId !== 'string' || !/^[A-F0-9]{6}$/.test(serverId)) {
+      return res.status(400).json({ message: 'Enter a valid six-character room code.' });
+    }
+    const server = await ServerModel.findOne({ serverId });
+    if (!server) return res.status(404).json({ message: 'Room not found.' });
+    if (!server.roomSessions.length) {
+      return res.status(409).json({ message: 'This room predates secure sessions. Please create a new room.' });
+    }
+    if (!(await verifyRoomPassword(server.auctionSettings.serverPassword, serverPassword))) {
+      return res.status(403).json({ message: 'Invalid server password.' });
+    }
+    if (server.status !== 'waiting') {
+      return res.status(409).json({ message: 'The auction has already started.' });
+    }
+    return res.json({ colors: server.teams.map((team) => team.color) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.post('/create', createServer);
 router.post('/join', joinServer);
-router.get('/:serverId/players', getPlayersByCategory);
-router.get('/:serverId', getServerState);
-router.post('/start', startAuction);
-router.post('/bid', placeBid);
+router.get('/:serverId/players', requireSession, getPlayersByCategory);
+router.get('/:serverId', requireSession, getServerState);
 
 export default router;

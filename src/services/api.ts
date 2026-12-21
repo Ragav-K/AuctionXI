@@ -1,4 +1,4 @@
-import type { AuctionPoolValidation, Player, ServerState } from '../types/auction';
+import type { AuctionPoolValidation, RoomAdmission } from '../types/auction';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
@@ -34,32 +34,16 @@ const request = async <T>(path: string, options: RequestOptions = {}) => {
 };
 
 export const createServerApi = (payload: Record<string, unknown>) =>
-  request<ServerState>('/api/server/create', { method: 'POST', body: payload });
+  request<RoomAdmission>('/api/server/create', { method: 'POST', body: payload });
 
 export const joinServerApi = (payload: Record<string, unknown>) =>
-  request<ServerState>('/api/server/join', { method: 'POST', body: payload });
+  request<RoomAdmission>('/api/server/join', { method: 'POST', body: payload });
 
-export const fetchServerApi = (serverId: string) =>
-  request<ServerState>(`/api/server/${serverId}`);
-
-export const startServerAuctionApi = (serverId: string) =>
-  request<ServerState>('/api/server/start', { method: 'POST', body: { serverId } });
-
-export const placeBidApi = (payload: Record<string, unknown>) =>
-  request<ServerState>('/api/server/bid', { method: 'POST', body: payload });
-
-export const fetchPlayersByCategory = (serverId: string, category: string, options?: { status?: 'available' | 'all' }) => {
-  const params = new URLSearchParams();
-  if (category) {
-    params.set('category', category);
-  }
-  if (options?.status === 'available') {
-    params.set('status', 'available');
-  }
-  const query = params.toString();
-  const suffix = query ? `?${query}` : '';
-  return request<Player[]>(`/api/server/${serverId}/players${suffix}`);
-};
+export const lookupRoomApi = (serverId: string, serverPassword: string) =>
+  request<{ colors: string[] }>('/api/server/lookup', {
+    method: 'POST',
+    body: { serverId, serverPassword },
+  });
 
 interface AuctionRulePayload {
   teams: number;

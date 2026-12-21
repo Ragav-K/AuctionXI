@@ -1,163 +1,221 @@
-import { ServerModel } from '../models/Server.js';
 import {
   applyBid,
-  getServerById,
+  finishAuction,
+  getLeaderboard,
+  resolveCurrentPlayer,
+  RuleError,
   selectAuctionPlayer,
   settleCurrentPlayer,
 } from '../controllers/serverController.js';
+import { authenticateRoom, publicServer } from '../services/roomAuth.js';
 
-const connectedUsers = new Map(); // serverId -> Map<socketId, user>
-const auctionTimers = new Map(); // serverId -> { interval, remaining }
-const TIMER_DURATION = 30;
+const roomIdFrom = (payload) =>
+  typeof payload?.serverId === 'string' ? payload.serverId : null;
 
-const serialize = (server) =>
-  server?.toObject ? server.toObject({ getters: true, virtuals: true }) : server;
-
-const ensureServerRoom = (serverId) => {
-  if (!connectedUsers.has(serverId)) {
-    connectedUsers.set(serverId, new Map());
+const requirePlayer = (payload) => {
+  if (typeof payload.playerId !== 'string' || !payload.playerId) {
+    throw new RuleError('Select a player first');
   }
-};
-
-const clearTimer = (serverId) => {
-  const entry = auctionTimers.get(serverId);
-  if (entry?.interval) {
-    clearInterval(entry.interval);
-  }
-  auctionTimers.delete(serverId);
-};
-
-const broadcastSnapshot = (io, serverId, server) => {
-  const snapshot = serialize(server);
-  io.to(serverId).emit('serverUpdate', snapshot);
-};
-
-const emitBidUpdate = (io, serverId, server) => {
-  const snapshot = serialize(server);
-  if (!snapshot?.currentAuction) return;
-  io.to(serverId).emit('bidUpdate', {
-    currentBid: snapshot.currentAuction.currentBid,
-    highestBidder: snapshot.currentAuction.highestBidder,
-    bidHistory: snapshot.currentAuction.bidHistory,
-  });
-};
-
-const emitTimer = async (io, serverId, value) => {
-  io.to(serverId).emit('timerUpdate', { serverId, timer: value });
-  await ServerModel.updateOne(
-    { serverId },
-    { 'currentAuction.timer': value },
-    { new: false }
-  ).catch(() => {});
-};
-
-const startTimerLoop = (io, serverId) => {
-  clearTimer(serverId);
-  const state = { remaining: TIMER_DURATION, interval: null };
-  state.interval = setInterval(async () => {
-    state.remaining -= 1;
-    await emitTimer(io, serverId, Math.max(state.remaining, 0));
-    if (state.remaining <= 0) {
-      clearTimer(serverId);
-      const result = await settleCurrentPlayer(serverId).catch((error) => {
-        io.to(serverId).emit('serverError', { message: error.message });
-        return null;
-      });
-      if (!result) return;
-      broadcastSnapshot(io, serverId, result.server);
-      const snapshot = serialize(result.server);
-      io.to(serverId).emit('auctionEnded', {
-        resolution: result.resolution,
-        currentAuction: snapshot.currentAuction,
-      });
-    }
-  }, 1000);
-  auctionTimers.set(serverId, state);
-  emitTimer(io, serverId, state.remaining);
-};
-
-const resetTimer = async (io, serverId) => {
-  const entry = auctionTimers.get(serverId);
-  if (!entry) return;
-  entry.remaining = TIMER_DURATION;
-  await emitTimer(io, serverId, entry.remaining);
-};
-
-const userInServer = (serverId, socketId) => {
-  const room = connectedUsers.get(serverId);
-  if (!room) return false;
-  return room.has(socketId);
-};
-
-const getConnectedUser = (serverId, socketId) => {
-  const room = connectedUsers.get(serverId);
-  if (!room) return null;
-  return room.get(socketId) ?? null;
+  return payload.playerId;
 };
 
 export const initAuctionSocket = (io) => {
+  const queues = new Map();
+  const clocks = new Map();
+
+  // A bid, the host's decision and a timeout can arrive on the same turn.
+  // Serialize room reads and writes so only one can resolve a round.
+  const inRoom = (serverId, operation) => {
+    const previous = queues.get(serverId) ?? Promise.resolve();
+    const current = previous.then(operation, operation);
+    queues.set(serverId, current);
+    return current.finally(() => {
+      if (queues.get(serverId) === current) queues.delete(serverId);
+    });
+  };
+
+  const stopClock = (serverId) => {
+    const clock = clocks.get(serverId);
+    if (clock) clearTimeout(clock.timeout);
+    clocks.delete(serverId);
+  };
+
+  const broadcast = (server, { teamsChanged = true, leaderboard } = {}) => {
+    const snapshot = publicServer(server);
+    const { serverId, teams } = snapshot;
+    const room = io.to(serverId);
+    room.emit('serverUpdate', snapshot);
+    if (teamsChanged) {
+      room.emit('teamUpdate', { serverId, teams });
+      room.emit('leaderboardUpdate', { serverId, teams, leaderboard: leaderboard ?? getLeaderboard(server) });
+    }
+    return snapshot.currentAuction;
+  };
+
+  const publishResult = ({ server, resolution, leaderboard }) => {
+    const { serverId } = server;
+    stopClock(serverId);
+    const currentAuction = broadcast(server, { leaderboard });
+    const room = io.to(serverId);
+    const result = { serverId, resolution, currentAuction };
+    room.emit(resolution?.status === 'sold' ? 'playerSold' : 'playerUnsold', {
+      ...result,
+      leaderboard,
+    });
+    room.emit('auctionEnded', result);
+    for (const team of leaderboard) {
+      if (team.isEliminated) room.emit('eliminationUpdate', { serverId, team });
+    }
+  };
+
+  // A round belongs to the server. Its persisted deadline survives an empty room,
+  // a reconnect, throttled callbacks and a process restart.
+  const syncClock = ({ serverId, currentAuction }) => {
+    if (currentAuction?.auctionStatus !== 'running' || !currentAuction.endsAt) {
+      stopClock(serverId);
+      return;
+    }
+    const endsAt = new Date(currentAuction.endsAt).getTime();
+    if (clocks.get(serverId)?.endsAt === endsAt) return;
+    stopClock(serverId);
+    const clock = { endsAt, timeout: null };
+    clocks.set(serverId, clock);
+
+    const tick = () => {
+      if (clocks.get(serverId) !== clock) return;
+      const remaining = Math.max(0, endsAt - Date.now());
+      const timer = Math.ceil(remaining / 1000);
+      io.to(serverId).emit('timerUpdate', { serverId, timer });
+      if (timer > 0) {
+        clock.timeout = setTimeout(tick, remaining - (timer - 1) * 1000);
+        return;
+      }
+
+      return inRoom(serverId, async () => {
+        // A successful bid can replace this deadline while the tick is queued.
+        if (clocks.get(serverId) !== clock) return;
+        publishResult(await settleCurrentPlayer(serverId));
+      }).catch(() => {
+        if (clocks.get(serverId) !== clock) return;
+        io.to(serverId).emit('serverError', {
+          serverId,
+          message: 'Could not close the round. Retrying shortly.',
+        });
+        clock.timeout = setTimeout(tick, 5000);
+      });
+    };
+    tick();
+  };
+
   io.on('connection', (socket) => {
-    const handleJoin = async ({ serverId, user }) => {
+    let membership = null;
+    const leave = () => {
+      if (membership?.role) socket.leave(membership.serverId);
+      membership = null;
+    };
+
+    const join = async (payload) => {
+      const serverId = roomIdFrom(payload);
+      const fail = (invalidSession) => socket.emit('serverError', {
+        serverId,
+        code: invalidSession ? 'JOIN_FAILED' : 'RETRY_JOIN',
+        message: invalidSession
+          ? 'Your room session is invalid. Please join the room again.'
+          : 'Could not reconnect to the room. Retrying shortly.',
+      });
+      leave();
+      if (!serverId || typeof payload.token !== 'string' || !payload.token) return fail(true);
+      const request = { serverId };
+      membership = request;
       try {
-        const server = await getServerById(serverId);
-        if (!server) {
-          return socket.emit('serverError', { message: 'Server not found' });
-        }
-        socket.join(serverId);
-        ensureServerRoom(serverId);
-        connectedUsers.get(serverId).set(socket.id, user);
-        broadcastSnapshot(io, serverId, server);
+        await inRoom(serverId, async () => {
+          if (membership !== request) return;
+          const { server, role, teamId } = await authenticateRoom(serverId, payload.token);
+          // A user may leave or switch rooms while authentication is in progress.
+          if (membership !== request) return;
+          await socket.join(serverId);
+          if (membership !== request) return socket.leave(serverId);
+          request.role = role;
+          request.teamId = teamId;
+          broadcast(server);
+          syncClock(server);
+          socket.emit('roomJoined', { serverId });
+        });
       } catch (error) {
-        socket.emit('serverError', { message: error.message });
+        if (membership !== request) return;
+        leave();
+        fail(error.code === 'INVALID_SESSION');
       }
     };
 
-    socket.on('join_server', handleJoin);
-    socket.on('joinServer', handleJoin);
-    socket.on('rejoinRoom', handleJoin);
-
-    socket.on('initAuction', async ({ serverId, playerId, basePrice }) => {
-      try {
-        if (!userInServer(serverId, socket.id)) {
-          return socket.emit('serverError', { message: 'Join server first' });
-        }
-        const user = getConnectedUser(serverId, socket.id);
-        if (user?.role !== 'host') {
-          return socket.emit('serverError', { message: 'Only the auctioneer can start a player' });
-        }
-        const { server } = await selectAuctionPlayer({ serverId, playerId, basePrice });
-        broadcastSnapshot(io, serverId, server);
-        const snapshot = serialize(server);
-        io.to(serverId).emit('auctionStarted', snapshot.currentAuction);
-        startTimerLoop(io, serverId);
-      } catch (error) {
-        socket.emit('serverError', { message: error.message });
-      }
+    socket.on('joinServer', join);
+    socket.on('rejoinRoom', join);
+    socket.on('leaveRoom', (payload) => {
+      if (membership?.serverId === roomIdFrom(payload)) leave();
     });
+    socket.on('disconnect', leave);
 
-    socket.on('placeBid', async ({ serverId, teamId, amount }) => {
-      try {
-        if (!userInServer(serverId, socket.id)) {
-          return socket.emit('serverError', { message: 'Join server first' });
-        }
-        const server = await applyBid({ serverId, teamId, amount });
-        emitBidUpdate(io, serverId, server);
-        broadcastSnapshot(io, serverId, server);
-        await resetTimer(io, serverId);
-      } catch (error) {
-        socket.emit('serverError', { message: error.message });
-      }
-    });
-
-    socket.on('disconnect', () => {
-      connectedUsers.forEach((room, serverId) => {
-        if (room.has(socket.id)) {
-          room.delete(socket.id);
-          if (!room.size) {
-            clearTimer(serverId);
+    const onAction = (event, role, action) => {
+      socket.on(event, async (payload) => {
+        const serverId = roomIdFrom(payload);
+        const member = membership;
+        try {
+          if (!member?.role || member.serverId !== serverId) throw new RuleError('Join the room first');
+          if (member.role !== role) {
+            throw new RuleError(role === 'host' ? 'Only the auctioneer can do that' : 'Only teams can bid');
+          }
+          await inRoom(serverId, async () => {
+            if (membership !== member) return;
+            const clock = clocks.get(serverId);
+            if (clock && clock.endsAt <= Date.now()) throw new RuleError('The round has expired');
+            await action(payload, member.teamId);
+          });
+        } catch (error) {
+          if (membership === member) {
+            const message = error instanceof RuleError
+              ? error.message
+              : 'Could not save that change. Please try again.';
+            socket.emit('serverError', { serverId, message });
           }
         }
       });
+    };
+
+    onAction('initAuction', 'host', async (payload) => {
+      const { serverId, basePrice } = payload;
+      const { server } = await selectAuctionPlayer({
+        serverId,
+        playerId: requirePlayer(payload),
+        basePrice,
+      });
+      const auction = broadcast(server);
+      io.to(serverId).emit('auctionStarted', { serverId, auction });
+      syncClock(server);
+    });
+
+    onAction('placeBid', 'participant', async (payload, teamId) => {
+      const { serverId, amount } = payload;
+      const server = await applyBid({ serverId, teamId, playerId: requirePlayer(payload), amount });
+      const { currentBid, highestBidder, bidHistory } = broadcast(server, { teamsChanged: false });
+      io.to(serverId).emit('bidUpdate', { serverId, currentBid, highestBidder, bidHistory });
+      syncClock(server);
+    });
+
+    for (const [event, outcome] of [['sellPlayer', 'sold'], ['unsoldPlayer', 'unsold']]) {
+      onAction(event, 'host', async (payload) => {
+        const result = await resolveCurrentPlayer({
+          serverId: payload.serverId,
+          playerId: requirePlayer(payload),
+          outcome,
+        });
+        publishResult(result);
+      });
+    }
+
+    onAction('finishAuction', 'host', async ({ serverId }) => {
+      const server = await finishAuction(serverId);
+      stopClock(serverId);
+      broadcast(server);
     });
   });
 };

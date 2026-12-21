@@ -4,7 +4,7 @@ import { Shield, Zap, ArrowLeft, Palette, AlertCircle } from 'lucide-react';
 import { Button, Input, Card } from './shared';
 import type { Screen } from '../types/auction';
 import { useAuctionStore } from '../store/auctionStore';
-import { fetchServerApi, joinServerApi } from '../services/api';
+import { lookupRoomApi, joinServerApi } from '../services/api';
 import { TeamColorPicker } from './TeamColorPicker';
 
 export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) => {
@@ -16,12 +16,8 @@ export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => vo
   const [serverPassword, setServerPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const { hydrateFromServer, setUserProfile, teams } = useAuctionStore((state) => ({
-    hydrateFromServer: state.hydrateFromServer,
-    setUserProfile: state.setUserProfile,
-    teams: state.teams,
-  }));
-  const [serverPasswordRequired, setServerPasswordRequired] = useState(false);
+  const enterRoom = useAuctionStore((state) => state.enterRoom);
+  const [takenColors, setTakenColors] = useState<string[]>([]);
 
   const handleJoinServer = () => {
     if (!serverCode.trim()) {
@@ -32,14 +28,8 @@ export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => vo
       try {
         setIsLoading(true);
         setError('');
-        const server = await fetchServerApi(serverCode.trim().toUpperCase());
-        const requiresPassword = Boolean(server.auctionSettings.serverPassword);
-        if (requiresPassword && server.auctionSettings.serverPassword !== serverPassword) {
-          setError('Invalid server password');
-          return;
-        }
-        hydrateFromServer(server);
-        setServerPasswordRequired(requiresPassword);
+        const result = await lookupRoomApi(serverCode.trim().toUpperCase(), serverPassword);
+        setTakenColors(result.colors);
         setStep(2);
       } catch (apiError) {
         setError(apiError instanceof Error ? apiError.message : 'Unable to find server');
@@ -55,7 +45,11 @@ export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => vo
       return;
     }
 
-    if (teams.some((team) => team.color?.toLowerCase() === teamColor.toLowerCase())) {
+    if (!/^#[0-9a-f]{6}$/i.test(teamColor)) {
+      setError('Select a valid team color.');
+      return;
+    }
+    if (takenColors.some((color) => color.toLowerCase() === teamColor.toLowerCase())) {
       setError('Color already taken by another team');
       return;
     }
@@ -69,21 +63,14 @@ export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => vo
           ownerName: ownerName.trim(),
           teamName: teamName.trim(),
           color: teamColor,
-          serverPassword: serverPasswordRequired ? serverPassword : undefined,
+          serverPassword,
         });
-        hydrateFromServer(server);
-        const joinedTeam =
-          server.teams.find(
-            (team) =>
-              team.owner?.toLowerCase() === ownerName.trim().toLowerCase() &&
-              team.name?.toLowerCase() === teamName.trim().toLowerCase()
-          ) ?? server.teams[server.teams.length - 1];
-        setUserProfile({
+        enterRoom(server, {
           name: ownerName.trim(),
           teamName: teamName.trim(),
           color: teamColor,
           role: 'participant',
-          teamId: joinedTeam?.id,
+          teamId: server.teamId,
         });
         onNavigate('lobby');
       } catch (apiError) {

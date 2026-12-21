@@ -12,11 +12,11 @@ import type {
   UserProfile,
   AuctionRules,
   RoleRules,
+  RoomAdmission,
 } from '../types/auction';
 
 const defaultSettings: AuctionSettings = {
   serverName: '',
-  serverPassword: '',
   totalBudget: 0,
   maxTeams: 0,
   maxPlayers: 0,
@@ -63,6 +63,12 @@ const normalizeTeam = (team: Team | (Team & { _id?: string })) => ({
   id: team.id || (team as any)._id || fallbackId(),
   owner: team.owner || 'Host',
   players: team.players ?? [],
+  batsmenCount: team.batsmenCount ?? 0,
+  bowlersCount: team.bowlersCount ?? 0,
+  allRoundersCount: team.allRoundersCount ?? 0,
+  foreignCount: team.foreignCount ?? 0,
+  totalPoints: team.totalPoints ?? 0,
+  isEliminated: team.isEliminated ?? false,
 });
 
 const normalizePlayer = (player: Player | (Player & { _id?: string })) => ({
@@ -126,6 +132,8 @@ const mapServerToState = (server: ServerState) => {
     rosterRequirements: normalizedRoleRules,
     roleRules: normalizedRoleRules,
     maxForeign: settings.maxForeign ?? maxForeignPlayers,
+    autoTimer: settings.autoTimer ?? settings.autoUnsoldTimer ?? true,
+    autoUnsoldTimer: settings.autoUnsoldTimer ?? settings.autoTimer ?? true,
     teamCount:
       settings.teamCount ??
       settings.maxTeams ??
@@ -145,6 +153,12 @@ const mapServerToState = (server: ServerState) => {
   };
 };
 
+interface RoomSession {
+  serverId: string;
+  token: string;
+  user: UserProfile;
+}
+
 interface AuctionStore {
   serverId: string | null;
   roomId: string | null;
@@ -162,20 +176,18 @@ interface AuctionStore {
   auctionStatus: AuctionStatus;
   lastResolution: AuctionResolution | null;
   user: UserProfile | null;
+  token: string | null;
+  recentRoom: RoomSession | null;
+  roomError: string | null;
+  setRoomError: (message: string | null) => void;
   socketConnected: boolean;
-  hydrateFromServer: (server: ServerState) => void;
+  enterRoom: (server: RoomAdmission, user: UserProfile) => void;
+  resumeRoom: () => void;
   handleServerUpdate: (server: ServerState) => void;
-  handleBidUpdate: (payload: {
-    currentBid: number;
-    highestBidder: Team | null;
-    bidHistory: AuctionBid[];
-  }) => void;
-  handleAuctionUpdate: (auction: CurrentAuction) => void;
   handleTimerUpdate: (timer: number) => void;
   handleAuctionEnded: (payload: { currentAuction: CurrentAuction | null; resolution?: AuctionResolution | null }) => void;
-  setUserProfile: (user: UserProfile) => void;
   setSocketConnected: (connected: boolean) => void;
-  clearState: () => void;
+  clearState: (remember?: boolean) => void;
 }
 
 export const useAuctionStore = create<AuctionStore>()(
@@ -191,37 +203,40 @@ export const useAuctionStore = create<AuctionStore>()(
       ...defaultAuctionFields,
       lastResolution: null,
       user: null,
+      token: null,
+      recentRoom: null,
+      roomError: null,
       socketConnected: false,
 
-      hydrateFromServer: (server) =>
+      enterRoom: (server, user) =>
         set(() => ({
           roomId: server.serverId,
           ...mapServerToState(server),
+          token: server.token,
+          user,
+          recentRoom: null,
+          roomError: null,
+          socketConnected: false,
+          lastResolution: null,
         })),
+
+      resumeRoom: () => set((state) => state.recentRoom ? {
+        ...state.recentRoom,
+        roomId: state.recentRoom.serverId,
+        recentRoom: null,
+        roomError: null,
+      } : state),
 
       handleServerUpdate: (server) =>
         set((state) => {
-          if (!server) return state;
+          if (server.serverId !== state.serverId) return state;
           const mapped = mapServerToState(server);
           return {
-            ...state,
-            roomId: server.serverId,
             ...mapped,
+            lastResolution: mapped.currentPlayer ? null : state.lastResolution,
+            roomError: mapped.currentPlayer?.id !== state.currentPlayer?.id ? null : state.roomError,
           };
         }),
-
-      handleBidUpdate: ({ currentBid, highestBidder, bidHistory }) =>
-        set(() => ({
-          currentBid,
-          highestBidder: highestBidder ? normalizeTeam(highestBidder) : null,
-          bidHistory,
-        })),
-
-      handleAuctionUpdate: (auction) =>
-        set(() => ({
-          ...mapAuctionFields(auction),
-          lastResolution: null,
-        })),
 
       handleTimerUpdate: (timer) =>
         set(() => ({
@@ -234,18 +249,18 @@ export const useAuctionStore = create<AuctionStore>()(
           lastResolution: resolution ?? null,
         })),
 
-      setUserProfile: (user) =>
-        set(() => ({
-          user,
-        })),
+      setRoomError: (roomError) => set({ roomError }),
 
       setSocketConnected: (connected) =>
         set(() => ({
           socketConnected: connected,
         })),
 
-      clearState: () =>
-        set(() => ({
+      clearState: (remember = false) =>
+        set(({ serverId, token, user }) => ({
+          recentRoom: remember && serverId && token && user ? { serverId, token, user } : null,
+          token: null,
+          roomError: null,
           serverId: null,
           roomId: null,
           status: 'idle',
@@ -261,24 +276,16 @@ export const useAuctionStore = create<AuctionStore>()(
     }),
     {
       name: 'auctionxi-store',
+      version: 1,
+      // Old snapshots contain passwords and have no session token.
+      migrate: () => ({} as AuctionStore),
       storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
         serverId: state.serverId,
         roomId: state.roomId,
-        status: state.status,
-        auctionSettings: state.auctionSettings,
-        auctionRules: state.auctionRules,
-        teams: state.teams,
-        playerPool: state.playerPool,
-        currentPlayer: state.currentPlayer,
-        basePrice: state.basePrice,
-        currentBid: state.currentBid,
-        highestBidder: state.highestBidder,
-        timer: state.timer,
-        bidHistory: state.bidHistory,
-        auctionStatus: state.auctionStatus,
-        lastResolution: state.lastResolution,
+        token: state.token,
         user: state.user,
+        recentRoom: state.recentRoom,
       }),
     }
   )

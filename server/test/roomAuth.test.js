@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import express from 'express';
+import { ServerModel } from '../models/Server.js';
+import serverRoutes from '../routes/serverRoutes.js';
+import {
+  authenticateRoom,
+  hashRoomPassword,
+  issueSession,
+  publicServer,
+  verifyRoomPassword,
+} from '../services/roomAuth.js';
+
+const password = 'test-room-password';
+
+test('password hashes use independent salts and reject incorrect or missing passwords', async () => {
+  const hash = await hashRoomPassword(password);
+  assert.notEqual(hash, password);
+  assert.notEqual(hash, await hashRoomPassword(password));
+  assert.equal(await verifyRoomPassword(hash, password), true);
+  assert.equal(await verifyRoomPassword(hash, 'incorrect'), false);
+  assert.equal(await verifyRoomPassword(hash, undefined), false);
+  assert.equal(await verifyRoomPassword(password, password), false);
+  assert.equal(await verifyRoomPassword(await hashRoomPassword(''), undefined), true);
+  await assert.rejects(hashRoomPassword('x'.repeat(257)));
+});
+
+test('public snapshots omit credentials and calculate the timer from the deadline', () => {
+  const room = new ServerModel({
+    serverId: '123ABC',
+    hostId: 'private-host-id',
+    auctionSettings: { serverPassword: password },
+    currentAuction: { auctionStatus: 'running', timer: 30, endsAt: new Date(Date.now() - 1000) },
+  });
+  const token = issueSession(room, 'host');
+  const snapshot = publicServer(room);
+  assert.equal(snapshot.currentAuction.timer, 0);
+  assert.equal(room.currentAuction.timer, 30);
+  assert.equal(room.auctionSettings.serverPassword, password);
+  assert.equal(room.roomSessions.length, 1);
+  assert.ok(!JSON.stringify(room).includes(token));
+  assert.doesNotMatch(JSON.stringify(snapshot), /roomSessions|tokenHash|serverPassword|hostId/);
+});
+
+async function createTestApi(t) {
+  // Exercise the real schema and serialization without connecting to MongoDB.
+  const rooms = new Map();
+  t.mock.method(ServerModel.prototype, 'save', async function () {
+    await this.validate();
+    rooms.set(this.serverId, this.toObject());
+    return this;
+  });
+  t.mock.method(ServerModel, 'findOne', async ({ serverId }) =>
+    rooms.has(serverId) ? ServerModel.hydrate(rooms.get(serverId)) : null
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/server', serverRoutes);
+  const listener = app.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  t.after(() => new Promise((resolve) => listener.close(resolve)));
+  const base = `http://127.0.0.1:${listener.address().port}/api/server`;
+
+  const request = async (path, status, { body, token } = {}) => {
+    const response = await fetch(base + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Connection: 'close',
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    assert.equal(response.status, status, `${path} returned ${response.status} instead of ${status}`);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.doesNotMatch(text, /roomSessions|tokenHash|hostId|serverPassword|scrypt\$|test-room-password/);
+    if (status === 404) return;
+    const result = JSON.parse(text);
+    if (!['/join', '/create'].includes(path) || status >= 400) {
+      assert.equal(result.token, undefined);
+    }
+    return result;
+  };
+  return { rooms, request };
+}
+
+const auctionSettings = {
+  serverName: 'Private room',
+  serverPassword: password,
+  teamCount: 2,
+  playersPerTeam: 3,
+  roleRules: { batsmen: 1, bowlers: 1, allRounders: 1 },
+  maxForeignPlayers: 1,
+  budget: 100,
+};
+
+test('lookup and join validate credentials before revealing colors or issuing a team session', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const { serverId, token } = await request('/create', 201, { body: { auctionSettings } });
+  const stored = rooms.get(serverId);
+  assert.equal(await verifyRoomPassword(stored.auctionSettings.serverPassword, password), true);
+  assert.notEqual(stored.auctionSettings.serverPassword, password);
+  assert.equal((await authenticateRoom(serverId, token)).role, 'host');
+
+  const credentials = { serverId, serverPassword: password };
+  const team = { ...credentials, ownerName: 'Alice', teamName: 'Kings', color: '#001122' };
+  await request('/lookup', 403, { body: { serverId } });
+  await request('/join', 403, { body: { ...team, serverPassword: 'incorrect' } });
+  assert.equal(rooms.get(serverId).roomSessions.length, 1);
+  assert.deepEqual(await request('/lookup', 200, { body: credentials }), { colors: [] });
+
+  const joined = await request('/join', 200, {
+    body: { ...team, role: 'host', isHost: true, teamId: 'client-provided-id' },
+  });
+  assert.notEqual(joined.token, token);
+  assert.ok(!JSON.stringify(joined).includes(token));
+  const participant = await authenticateRoom(serverId, joined.token);
+  assert.equal(participant.role, 'participant');
+  assert.ok(participant.teamId);
+  assert.notEqual(participant.teamId, 'client-provided-id');
+  assert.equal(participant.teamId, joined.teamId);
+  assert.equal(participant.teamId, joined.teams[0].id);
+  assert.equal(joined.teams[0].isHost, false);
+  assert.deepEqual(await request('/lookup', 200, { body: credentials }), { colors: [team.color] });
+  const snapshot = await request('/' + serverId, 200, { token: joined.token });
+  assert.equal(snapshot.teams[0].id, joined.teamId);
+  assert.ok(!JSON.stringify(snapshot).includes(joined.token));
+  assert.ok(!JSON.stringify(rooms.get(serverId)).includes(joined.token));
+});
+
+test('reads require a token scoped to this room and HTTP cannot start auctions or bid', async (t) => {
+  const { request } = await createTestApi(t);
+  const body = { auctionSettings: { ...auctionSettings, serverPassword: '' } };
+  const { serverId, token } = await request('/create', 201, { body });
+  const other = await request('/create', 201, { body });
+  await assert.rejects(authenticateRoom(serverId, other.token));
+  await assert.rejects(authenticateRoom(serverId, 'invalid'));
+  assert.deepEqual(await request('/lookup', 200, { body: { serverId } }), { colors: [] });
+
+  for (const path of ['/' + serverId, '/' + serverId + '/players']) {
+    await request(path, 401);
+    await request(path, 401, { token: 'invalid' });
+    await request(path, 401, { token: other.token });
+    const result = await request(path, 200, { token });
+    assert.ok(!JSON.stringify(result).includes(token));
+  }
+  await request('/start', 404, { body: { serverId }, token });
+  await request('/bid', 404, { body: { serverId, amount: 2 }, token });
+});

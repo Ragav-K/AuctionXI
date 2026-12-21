@@ -21,10 +21,7 @@ const defaultFormValues = {
 type FormField = keyof typeof defaultFormValues;
 
 export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) => {
-  const { hydrateFromServer, setUserProfile } = useAuctionStore((state) => ({
-    hydrateFromServer: state.hydrateFromServer,
-    setUserProfile: state.setUserProfile,
-  }));
+  const enterRoom = useAuctionStore((state) => state.enterRoom);
 
   const [formValues, setFormValues] = useState<typeof defaultFormValues>(() => ({ ...defaultFormValues }));
   const [autoUnsoldTimer, setAutoUnsoldTimer] = useState(true);
@@ -42,16 +39,26 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
   const handleSubmit = () => {
     const teams = Number(formValues.teamCount) || 0;
     const playersPerTeam = Number(formValues.playersPerTeam) || 0;
-    const maxForeignPlayers = Number(formValues.maxForeign) || 0;
+    const maxForeignPlayers = Number(formValues.maxForeign);
+    const budget = Number(formValues.totalBudget);
     const roleRules = {
-      batsmen: Number(formValues.batsmen) || 0,
-      bowlers: Number(formValues.bowlers) || 0,
-      allRounders: Number(formValues.allRounders) || 0,
+      batsmen: Number(formValues.batsmen),
+      bowlers: Number(formValues.bowlers),
+      allRounders: Number(formValues.allRounders),
     };
     const totalRolePlayers = roleRules.batsmen + roleRules.bowlers + roleRules.allRounders;
 
-    if (!teams || !playersPerTeam) {
-      setError('Enter team count and players per team before initializing the server.');
+    if (![teams, playersPerTeam].every((n) => Number.isInteger(n) && n > 0)) {
+      setError('Team count and players per team must be positive whole numbers.');
+      return;
+    }
+    if (!Number.isFinite(budget) || budget < 0.11 || Number(budget.toFixed(2)) !== budget) {
+      setError('Enter a budget of at least 0.11 Cr with up to two decimal places.');
+      return;
+    }
+    if (![maxForeignPlayers, ...Object.values(roleRules)].every((n) => Number.isInteger(n) && n >= 0)
+      || maxForeignPlayers >= playersPerTeam) {
+      setError('Use non-negative whole numbers. Max Foreign must be smaller than the squad size.');
       return;
     }
 
@@ -62,8 +69,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
 
     const settings: AuctionSettings = {
       serverName: formValues.serverName.trim(),
-      serverPassword: formValues.serverPassword,
-      totalBudget: Number(formValues.totalBudget) || 0,
+      totalBudget: budget,
       maxTeams: teams,
       teamCount: teams,
       maxPlayers: playersPerTeam,
@@ -83,7 +89,8 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
         const server = await createServerApi({
           auctionSettings: {
             ...settings,
-            budget: Number(formValues.totalBudget) || 0,
+            budget,
+            serverPassword: formValues.serverPassword,
           },
           auctionRules: {
             teams,
@@ -92,8 +99,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
             roleRules,
           },
         });
-        hydrateFromServer(server);
-        setUserProfile({
+        enterRoom(server, {
           name: formValues.serverName || 'Host',
           teamName: '',
           color: '#FFFFFF',
@@ -151,7 +157,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
             <h3 className="text-xs font-bold uppercase tracking-widest text-white/40 mb-4">Squad Restrictions</h3>
             
             <div className="grid grid-cols-2 gap-4">
-              <Input label="Players per Team" placeholder="18" value={formValues.playersPerTeam} onChange={handleChange('playersPerTeam')} />
+              <Input label="Players per Team" placeholder="13" value={formValues.playersPerTeam} onChange={handleChange('playersPerTeam')} />
               <Input label="Max Foreign" placeholder="8" value={formValues.maxForeign} onChange={handleChange('maxForeign')} />
             </div>
 
@@ -161,6 +167,10 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
               <Input label="All-rounders" placeholder="3" value={formValues.allRounders} onChange={handleChange('allRounders')} />
             </div>
 
+            <p className="text-xs text-white/60">
+              Wicketkeeper-batsmen count as batsmen. Exceeding a role limit eliminates the team.
+              Leave Max Foreign blank to allow domestic players only.
+            </p>
             <div className="pt-4 space-y-4">
               <button
                 type="button"

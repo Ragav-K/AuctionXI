@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Users, Clock, Shield, Zap, Play, LogOut, Copy } from 'lucide-react';
+import { Users, Shield, Zap, Play, LogOut, Copy } from 'lucide-react';
 import { Button, Card } from './shared';
 import type { Screen } from '../types/auction';
 import { useAuctionStore } from '../store/auctionStore';
@@ -18,14 +18,14 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
 
   const maxTeamSlots = auctionSettings.teamCount || auctionSettings.maxTeams || 8;
   const emptySlots = Math.max(maxTeamSlots - teams.length, 0);
-  const canStart = user?.role === 'host' && status === 'waiting';
+  const connected = useAuctionStore((state) => state.socketConnected);
+  const canStart = connected && user?.role === 'host' && status === 'waiting' && teams.length > 0;
 
   useEffect(() => {
-    if (status === 'live') {
-      onNavigate('auction');
-      navigate('/auction/live');
+    if (status === 'live' || status === 'finished') {
+      navigate('/auction/live', { replace: true });
     }
-  }, [status, onNavigate, navigate]);
+  }, [status, navigate]);
 
   const handleStartAuction = () => {
     if (!canStart) return;
@@ -43,7 +43,9 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
           <h2 className="text-4xl font-black tracking-tight">
             {auctionSettings.serverName || 'Auction Lobby'}
           </h2>
-          <p className="text-white/40">Waiting for all teams to join...</p>
+          <p className="text-white/60" role="status">
+            {!connected ? 'Connecting to the room…' : !teams.length ? 'Waiting for the first team to join…' : 'Waiting for the auctioneer to start.'}
+          </p>
           {serverId && (
             <button
               className="mt-2 flex items-center gap-2 text-xs uppercase tracking-widest text-white/40 hover:text-white transition"
@@ -59,7 +61,10 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
         </div>
         
         <div className="flex gap-4">
-          <Button variant="outline" className="px-6 py-3 text-sm" onClick={() => onNavigate('home')}>
+          <Button variant="outline" className="px-6 py-3 text-sm" onClick={() => {
+            useAuctionStore.getState().clearState(true);
+            onNavigate('home');
+          }}>
             <LogOut className="w-4 h-4" />
             Leave
           </Button>
@@ -135,29 +140,10 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
         ))}
       </div>
 
-      <Card className="w-full bg-white/5 border-white/5 flex items-center justify-between py-4 px-8">
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-white/40" />
-            <span className="text-sm font-bold text-white/60">Auction starts in:</span>
-          </div>
-          <div className="flex gap-2">
-            <div className="bg-white/10 px-3 py-1 rounded font-mono text-xl font-bold">04</div>
-            <span className="text-xl font-bold text-white/20">:</span>
-            <div className="bg-white/10 px-3 py-1 rounded font-mono text-xl font-bold">59</div>
-          </div>
-        </div>
-
-        <div className="flex -space-x-2">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="w-8 h-8 rounded-full border-2 border-navy-deep bg-white/10 flex items-center justify-center text-[10px] font-bold">
-              {String.fromCharCode(65 + i)}
-            </div>
-          ))}
-          <div className="w-8 h-8 rounded-full border-2 border-navy-deep bg-neon-green text-navy-deep flex items-center justify-center text-[10px] font-bold">
-            +3
-          </div>
-        </div>
+      <Card className="w-full flex flex-wrap gap-3 items-center justify-between text-sm text-white/70">
+        <span>{teams.length} / {maxTeamSlots} teams joined</span>
+        <span>{auctionSettings.autoTimer ? '30-second rounds' : 'Manual rounds'}</span>
+        <span>Overseas limit per team · {auctionSettings.maxForeignPlayers}</span>
       </Card>
     </div>
   );

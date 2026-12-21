@@ -9,6 +9,7 @@ const playerSchema = new mongoose.Schema(
     },
     name: String,
     role: String,
+    isForeign: Boolean,
     category: {
       type: String,
       enum: ['Platinum', 'Gold', 'Silver', 'Bronze'],
@@ -56,6 +57,12 @@ const teamSchema = new mongoose.Schema(
     budget: { type: Number, required: true },
     isHost: { type: Boolean, default: false },
     players: { type: [playerSchema], default: [] },
+    batsmenCount: { type: Number, default: 0 },
+    bowlersCount: { type: Number, default: 0 },
+    allRoundersCount: { type: Number, default: 0 },
+    foreignCount: { type: Number, default: 0 },
+    totalPoints: { type: Number, default: 0 },
+    isEliminated: { type: Boolean, default: false },
   },
   { _id: false }
 );

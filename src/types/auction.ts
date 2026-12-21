@@ -8,9 +8,15 @@ export interface Team {
   budget: number;
   players: Player[];
   isHost?: boolean;
+  batsmenCount?: number;
+  bowlersCount?: number;
+  allRoundersCount?: number;
+  foreignCount?: number;
+  totalPoints?: number;
+  isEliminated?: boolean;
 }
 
-export type PlayerRole = 'Batsman' | 'Bowler' | 'All-rounder' | 'Wicketkeeper';
+export type PlayerRole = 'Batsman' | 'Bowler' | 'All-rounder' | 'Wicketkeeper-Batsman';
 export type PlayerCategory = 'Platinum' | 'Gold' | 'Silver' | 'Bronze';
 export type AuctionStatus = 'idle' | 'running' | 'ended';
 
@@ -18,6 +24,7 @@ export interface Player {
   id?: string;
   name: string;
   role: PlayerRole;
+  isForeign: boolean;
   category: PlayerCategory;
   basePrice: number;
   currentTeam?: string;
@@ -55,7 +62,6 @@ export interface AuctionRules {
 
 export interface AuctionSettings {
   serverName: string;
-  serverPassword: string;
   totalBudget: number;
   maxTeams: number;
   maxPlayers: number;
@@ -65,6 +71,7 @@ export interface AuctionSettings {
   rosterRequirements: RoleRules;
   roleRules?: RoleRules;
   autoUnsoldTimer: boolean;
+  autoTimer?: boolean;
   publicServer: boolean;
   teamCount?: number;
   budget?: number;
@@ -115,7 +122,6 @@ export interface AuctionPoolValidation {
 
 export interface ServerState {
   serverId: string;
-  hostId: string;
   status: 'waiting' | 'live' | 'finished';
   auctionSettings: AuctionSettings;
   auctionRules?: AuctionRules;
@@ -128,7 +134,16 @@ export interface ServerState {
 
 export interface AuctionResolution {
   player: Player;
-  winner: Team | null;
+  winner: Pick<Team, 'id' | 'name' | 'color'> | null;
   amount: number | null;
   status: Player['status'];
+}
+
+export interface RoomAdmission extends ServerState {
+  token: string;
+  teamId?: string;
+}
+
+export interface LeaderboardEntry extends Team {
+  rank: number;
 }

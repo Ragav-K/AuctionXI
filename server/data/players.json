@@ -2,6 +2,7 @@
   {
     "name": "Virat Kohli",
     "role": "Batsman",
+    "isForeign": false,
     "category": "Platinum",
     "image": "https://picsum.photos/seed/kohli/400/500",
     "basePrice": 2.0,
@@ -19,6 +20,7 @@
   {
     "name": "MS Dhoni",
     "role": "Wicketkeeper-Batsman",
+    "isForeign": false,
     "category": "Platinum",
     "image": "https://picsum.photos/seed/dhoni/400/500",
     "basePrice": 2.0,
@@ -36,6 +38,7 @@
   {
     "name": "Jasprit Bumrah",
     "role": "Bowler",
+    "isForeign": false,
     "category": "Platinum",
     "image": "https://picsum.photos/seed/bumrah/400/500",
     "basePrice": 1.9,
@@ -53,6 +56,7 @@
   {
     "name": "Rashid Khan",
     "role": "All-rounder",
+    "isForeign": true,
     "category": "Platinum",
     "image": "https://picsum.photos/seed/rashid/400/500",
     "basePrice": 1.8,
@@ -70,6 +74,7 @@
   {
     "name": "Rohit Sharma",
     "role": "Batsman",
+    "isForeign": false,
     "category": "Gold",
     "image": "https://picsum.photos/seed/rohit/400/500",
     "basePrice": 1.7,
@@ -87,6 +92,7 @@
   {
     "name": "KL Rahul",
     "role": "Wicketkeeper-Batsman",
+    "isForeign": false,
     "category": "Gold",
     "image": "https://picsum.photos/seed/rahul/400/500",
     "basePrice": 1.6,
@@ -104,6 +110,7 @@
   {
     "name": "Hardik Pandya",
     "role": "All-rounder",
+    "isForeign": false,
     "category": "Gold",
     "image": "https://picsum.photos/seed/hardik/400/500",
     "basePrice": 1.5,
@@ -121,6 +128,7 @@
   {
     "name": "Shubman Gill",
     "role": "Batsman",
+    "isForeign": false,
     "category": "Gold",
     "image": "https://picsum.photos/seed/gill/400/500",
     "basePrice": 1.4,
@@ -138,6 +146,7 @@
   {
     "name": "Sunil Narine",
     "role": "All-rounder",
+    "isForeign": true,
     "category": "Silver",
     "image": "https://picsum.photos/seed/narine/400/500",
     "basePrice": 1.1,
@@ -155,6 +164,7 @@
   {
     "name": "Mohammed Shami",
     "role": "Bowler",
+    "isForeign": false,
     "category": "Silver",
     "image": "https://picsum.photos/seed/shami/400/500",
     "basePrice": 1.0,
@@ -172,6 +182,7 @@
   {
     "name": "Rinku Singh",
     "role": "Batsman",
+    "isForeign": false,
     "category": "Silver",
     "image": "https://picsum.photos/seed/rinku/400/500",
     "basePrice": 0.9,
@@ -189,6 +200,7 @@
   {
     "name": "Tilak Varma",
     "role": "Batsman",
+    "isForeign": false,
     "category": "Bronze",
     "image": "https://picsum.photos/seed/tilak/400/500",
     "basePrice": 0.75,
@@ -206,6 +218,7 @@
   {
     "name": "Washington Sundar",
     "role": "All-rounder",
+    "isForeign": false,
     "category": "Bronze",
     "image": "https://picsum.photos/seed/sundar/400/500",
     "basePrice": 0.7,
@@ -223,6 +236,7 @@
   {
     "name": "T Natarajan",
     "role": "Bowler",
+    "isForeign": false,
     "category": "Bronze",
     "image": "https://picsum.photos/seed/natarajan/400/500",
     "basePrice": 0.65,

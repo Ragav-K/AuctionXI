@@ -44,6 +44,7 @@ const auctionSettingsSchema = new mongoose.Schema(
     roleRules: roleRuleSchema,
     rosterRequirements: roleRuleSchema,
     autoUnsoldTimer: Boolean,
+    autoTimer: Boolean,
     publicServer: Boolean,
   },
   { _id: false }
@@ -80,6 +81,7 @@ const currentAuctionSchema = new mongoose.Schema(
       type: Number,
       default: 30,
     },
+    endsAt: { type: Date, default: null },
     bidHistory: {
       type: [bidEntrySchema],
       default: [],
@@ -93,10 +95,20 @@ const currentAuctionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const roomSessionSchema = new mongoose.Schema(
+  {
+    tokenHash: { type: String, required: true },
+    role: { type: String, enum: ['host', 'participant'], required: true },
+    teamId: String,
+  },
+  { _id: false }
+);
+
 const serverSchema = new mongoose.Schema(
   {
     serverId: { type: String, unique: true },
     hostId: { type: String, required: true },
+    roomSessions: { type: [roomSessionSchema], default: [] },
     status: {
       type: String,
       enum: ['waiting', 'live', 'finished'],
@@ -107,7 +119,7 @@ const serverSchema = new mongoose.Schema(
     playerPool: { type: [playerSchema], default: [] },
     currentAuction: currentAuctionSchema,
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 serverSchema.add({

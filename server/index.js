@@ -30,8 +30,11 @@ app.use('/api/server', serverRoutes);
 app.use('/api/auction', auctionRoutes);
 
 app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({ message: err.message || 'Server error' });
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Invalid JSON.' });
+  }
+  console.error('Request failed', err.name);
+  res.status(500).json({ message: 'Unable to complete the request. Please try again.' });
 });
 
 const server = http.createServer(app);

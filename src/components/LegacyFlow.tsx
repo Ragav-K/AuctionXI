@@ -6,9 +6,11 @@ import { JoinAuction } from './JoinAuction';
 import { Lobby } from './Lobby';
 import { AuctionRoom } from './AuctionRoom';
 import type { Screen } from '../types/auction';
+import { useAuctionStore } from '../store/auctionStore';
 
 export const LegacyFlow = () => {
-  const [currentScreen, setCurrentScreen] = useState<Screen>('home');
+  const serverId = useAuctionStore((state) => state.serverId);
+  const [currentScreen, setCurrentScreen] = useState<Screen>(serverId ? 'lobby' : 'home');
 
   const renderScreen = () => {
     switch (currentScreen) {
@@ -19,7 +21,7 @@ export const LegacyFlow = () => {
       case 'join':
         return <JoinAuction onNavigate={setCurrentScreen} />;
       case 'lobby':
-        return <Lobby onNavigate={setCurrentScreen} />;
+        return serverId ? <Lobby onNavigate={setCurrentScreen} /> : <Home onNavigate={setCurrentScreen} />;
       case 'auction':
         return <AuctionRoom onNavigate={setCurrentScreen} />;
       default:
