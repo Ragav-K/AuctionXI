@@ -1,105 +1,132 @@
-import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Trophy, ChevronLeft, X } from 'lucide-react';
-import type { Team } from '../types/auction';
+import { useState } from 'react';
+import { ChevronDown, Trophy } from 'lucide-react';
+import { useAuctionStore } from '../store/auctionStore';
+import { money, standingsFor } from '../lib/auction';
+import { MySquadCard } from './MySquadCard';
 import { RemoveTeamButton } from './RemoveTeamButton';
+import { Portrait } from './shared';
 
-const buildLeaderboard = (teams: Team[]) =>
-  [...teams]
-    .sort((left, right) => {
-      if (Boolean(left.isEliminated) !== Boolean(right.isEliminated)) {
-        return left.isEliminated ? 1 : -1;
-      }
-      const pointDiff = (right.totalPoints ?? 0) - (left.totalPoints ?? 0);
-      if (pointDiff !== 0) return pointDiff;
-      const countDiff = (right.players?.length ?? 0) - (left.players?.length ?? 0);
-      if (countDiff !== 0) return countDiff;
-      return left.name.localeCompare(right.name);
-    })
-    .map((team, index) => ({
-      ...team,
-      rank: index + 1,
-    }));
-
-export const StandingsTable = ({ teams }: { teams: Team[] }) => (
-  <table className="w-full table-fixed text-left text-sm">
-    <thead className="text-[10px] uppercase tracking-wider text-white/60">
-      <tr className="border-b border-white/15">
-        <th className="w-10 py-3">Rank</th>
-        <th>Team</th>
-        <th className="w-14 text-right">Points</th>
-        <th className="w-16 text-right">Players</th>
-      </tr>
-    </thead>
-    <tbody>
-      {buildLeaderboard(teams).map((team) => (
-        <tr key={team.id} className={`border-b border-white/10 ${team.isEliminated ? 'opacity-60' : ''}`}>
-          <td className="py-4 font-black text-gold">#{team.rank}</td>
-          <th scope="row" className="py-3 pr-1 font-black [overflow-wrap:anywhere]">
-            {team.name}
-            <span className="block text-xs font-normal text-white/60">
-              {team.isEliminated ? 'Eliminated' : team.owner}
-            </span>
-            <RemoveTeamButton teamId={team.id!} teamName={team.name} />
-          </th>
-          <td className="text-right font-black tabular-nums">{team.totalPoints ?? 0}</td>
-          <td className="text-right font-black tabular-nums">{team.players.length}</td>
-        </tr>
-      ))}
-      {!teams.length && (
-        <tr><td colSpan={4} className="py-6 text-center text-white/60">Waiting for teams to join.</td></tr>
-      )}
-    </tbody>
-  </table>
-);
-
-export const LeaderboardPanel = ({
-  teams,
-  open,
-  onToggle,
-  title = 'Leaderboard',
-}: {
-  teams: Team[];
-  open: boolean;
-  onToggle: () => void;
-  title?: string;
-}) => {
+export function LeaderboardPanel() {
+  const { teams, user, auctionSettings: settings, status } = useAuctionStore();
+  const [open, setOpen] = useState('');
+  const final = status === 'finished',
+    xi = settings.rankingMode === 'lineup';
+  const { ranked, winners } = standingsFor(teams, settings.rankingMode);
+  const joint = winners.length > 1;
+  const canRemove = user?.role === 'host' && (status === 'live' || status === 'waiting');
   return (
-    <>
-      {!open && <button
-        type="button"
-        aria-label="Open leaderboard"
-        onClick={onToggle}
-        className="fixed right-4 top-1/2 -translate-y-1/2 z-40 bg-white/10 hover:bg-white/20 border border-white/10 rounded-full p-3 backdrop-blur-md transition"
-      >
-        <ChevronLeft className="w-5 h-5" />
-      </button>}
-
-      <AnimatePresence>
-        {open && (
-          <motion.aside
-            initial={{ x: 360, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 360, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-            className="fixed right-0 top-0 h-full w-[400px] max-w-[95vw] z-30 bg-navy-deep/95 border-l border-white/10 backdrop-blur-xl p-5 flex flex-col gap-4 pointer-events-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-gold" />
-                <h3 className="text-sm font-black uppercase tracking-[0.25em]">{title}</h3>
+    <section className="standings">
+      <div className="row spread">
+        <h1 className="display">{final ? 'Final rankings' : 'Standings'}</h1>
+        <span className="tag">{xi ? 'AI Playing XI' : 'Total points'}</span>
+      </div>
+      {final && !winners.length && (
+        <p className="empty">
+          {ranked.some((t) => t.players.length)
+            ? 'No eligible winner.'
+            : 'No players sold. No winner this time.'}
+        </p>
+      )}
+      {final && winners.length > 0 && (
+        <section className={'card banner champions' + (joint ? ' joint' : '')}>
+          {joint && (
+            <h2 className="eyebrow">
+              <Trophy />
+              Joint winners
+            </h2>
+          )}
+          <div className="winner-grid">
+            {winners.map((winner) => (
+              <div key={winner.id} className="winner">
+                <div>
+                  {!joint && (
+                    <div className="eyebrow">
+                      <Trophy />
+                      Auction champion
+                    </div>
+                  )}
+                  <h2 className="display">{winner.name}</h2>
+                  <p>
+                    <b className="lime">{xi ? winner.lineupPoints : winner.totalPoints}</b>{' '}
+                    {xi ? 'XI score' : 'points'} · {winner.players.length}{' '}
+                    {winner.players.length === 1 ? 'player' : 'players'}
+                    {winner.owner !== winner.name && ' · ' + winner.owner}
+                  </p>
+                </div>
+                <div className="stars">
+                  {winner.players
+                    .filter((p) => !xi || winner.lineup?.includes(p.id))
+                    .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
+                    .slice(0, 3)
+                    .map((p) => (
+                      <div key={p.id}>
+                        <Portrait player={p} large />
+                        <b>{p.name}</b>
+                      </div>
+                    ))}
+                </div>
               </div>
-              <button type="button" aria-label="Close leaderboard" onClick={onToggle} className="p-2">
-                <X className="w-5 h-5" />
+            ))}
+          </div>
+        </section>
+      )}
+      <p className="muted">
+        {xi
+          ? 'XI score combines AI Peak with position fit. Total points include reserves.'
+          : 'Total points add up every player’s AI Peak.'}{' '}
+        Select a team to see its squad.
+      </p>
+      <div className={'card table' + (canRemove ? ' removable' : '') + (xi ? ' by-xi' : '')}>
+        <div className="team-row heading">
+          <span>#</span>
+          <span>Team</span>
+          <span className="optional">Squad</span>
+          <span className="optional">Purse left</span>
+          <span>Total pts</span>
+          {xi && <span>XI score</span>}
+        </div>
+        {ranked.map((team) => (
+          <article
+            key={team.id}
+            className={
+              team.rank === 1 && team.players.length > 0 && !team.isEliminated ? 'leader' : undefined
+            }
+          >
+            <div className="team-controls">
+              <button
+                className="team-row"
+                aria-expanded={open === team.id}
+                onClick={() => setOpen(open === team.id ? '' : team.id)}
+              >
+                <b className="rank">{team.rank}</b>
+                <span className="row">
+                  <i className="team-color" style={{ backgroundColor: team.color }} />
+                  <span className="player-name">
+                    <b>
+                      {team.name}
+                      {user?.teamId === team.id ? ' (you)' : ''}
+                    </b>
+                    <small>
+                      {team.owner}
+                      {team.isEliminated ? ' · Out' : ''}
+                    </small>
+                  </span>
+                </span>
+                <span className="optional">
+                  {team.players.length} / {settings.playersPerTeam}
+                </span>
+                <span className="optional">{money(team.budget)}</span>
+                <b className={xi ? '' : 'lime'}>{team.totalPoints ?? 0}</b>
+                {xi && <b className="lime">{team.lineupPoints ?? 0}</b>}
+                <ChevronDown size={16} />
               </button>
+              <RemoveTeamButton teamId={team.id} teamName={team.name} />
             </div>
-
-            <div className="flex-1 overflow-y-auto">
-              <StandingsTable teams={teams} />
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
-    </>
+            {open === team.id && <MySquadCard team={team} />}
+          </article>
+        ))}
+        {!teams.length && <p className="empty">No teams in this room.</p>}
+      </div>
+    </section>
   );
-};
+}

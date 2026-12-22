@@ -38,7 +38,7 @@ export const useAuctionSocket = () => {
       clearTimeout(retry);
       if (active({ serverId })) useAuctionStore.getState().setSocketConnected(false);
     };
-    // Every mutation sends a complete snapshot. Only ticks and results need extra data.
+    // Subsequent snapshots omit the catalogue. Ticks and round results arrive separately.
     const update = (event: ServerState) => {
       if (active(event)) useAuctionStore.getState().handleServerUpdate(event);
     };
@@ -111,7 +111,11 @@ export const emitBid = (amount: number, playerId?: string) =>
 export const emitInitAuction = (playerId: string, basePrice: number) =>
   sendAction('initAuction', { playerId, basePrice });
 
-export const emitSellPlayer = (playerId?: string) => sendAction('sellPlayer', { playerId });
+export const emitSellPlayer = (playerId: string, expectedBidId: string) =>
+  sendAction('sellPlayer', { playerId, expectedBidId });
 export const emitUnsoldPlayer = (playerId?: string) => sendAction('unsoldPlayer', { playerId });
-export const emitRemoveTeam = (teamId: string) => sendAction('removeTeam', { teamId });
 export const emitFinishAuction = () => sendAction('finishAuction');
+export const emitRemoveTeam = (teamId: string) => sendAction('removeTeam', { teamId });
+export const emitSetLineup = (lineup: (string | null)[], previous: (string | null)[]) =>
+  sendAction('setLineup', { lineup, previous });
+export const emitFinalizeLineups = () => sendAction('finalizeLineups');

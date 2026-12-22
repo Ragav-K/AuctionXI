@@ -77,10 +77,10 @@ const normalizePlayer = (player: Player | (Player & { _id?: string })) => ({
   id: player.id || (player as any)._id || fallbackId(),
   name: player.name || 'No player selected',
   image: player.image || '',
-  category: player.category || 'Bronze',
   role: player.role || 'Batsman',
   basePrice: player.basePrice ?? 0,
   stats: {
+    ...player.stats,
     matches: player.stats?.matches ?? 0,
     runs: player.stats?.runs ?? 0,
     wickets: player.stats?.wickets ?? 0,
@@ -137,10 +137,7 @@ const mapServerToState = (server: ServerState) => {
     autoTimer: settings.autoTimer ?? settings.autoUnsoldTimer ?? true,
     autoUnsoldTimer: settings.autoUnsoldTimer ?? settings.autoTimer ?? true,
     teamCount:
-      settings.teamCount ??
-      settings.maxTeams ??
-      auctionRules?.teams ??
-      defaultSettings.teamCount,
+      settings.teamCount ?? settings.maxTeams ?? auctionRules?.teams ?? defaultSettings.teamCount,
     budget: settings.budget ?? settings.totalBudget ?? defaultSettings.budget,
   };
 
@@ -150,7 +147,6 @@ const mapServerToState = (server: ServerState) => {
     auctionSettings: normalizedSettings,
     auctionRules: auctionRules ?? null,
     teams: (server.teams ?? []).map(normalizeTeam),
-    playerPool: (server.playerPool ?? server.auctionPool ?? []).map(normalizePlayer),
     ...mapAuctionFields(server.currentAuction),
   };
 };
@@ -164,7 +160,7 @@ interface RoomSession {
 interface AuctionStore {
   serverId: string | null;
   roomId: string | null;
-  status: 'idle' | 'waiting' | 'live' | 'finished';
+  status: 'idle' | ServerState['status'];
   auctionSettings: AuctionSettings;
   auctionRules: AuctionRules | null;
   teams: Team[];
@@ -187,7 +183,10 @@ interface AuctionStore {
   resumeRoom: () => void;
   handleServerUpdate: (server: ServerState) => void;
   handleTimerUpdate: (timer: number) => void;
-  handleAuctionEnded: (payload: { currentAuction: CurrentAuction | null; resolution?: AuctionResolution | null }) => void;
+  handleAuctionEnded: (payload: {
+    currentAuction: CurrentAuction | null;
+    resolution?: AuctionResolution | null;
+  }) => void;
   setSocketConnected: (connected: boolean) => void;
   clearState: (remember?: boolean) => void;
 }
@@ -214,6 +213,7 @@ export const useAuctionStore = create<AuctionStore>()(
         set(() => ({
           roomId: server.serverId,
           ...mapServerToState(server),
+          playerPool: (server.playerPool ?? []).map(normalizePlayer),
           token: server.token,
           user,
           recentRoom: null,
@@ -222,20 +222,56 @@ export const useAuctionStore = create<AuctionStore>()(
           lastResolution: null,
         })),
 
-      resumeRoom: () => set((state) => state.recentRoom ? {
-        ...state.recentRoom,
-        roomId: state.recentRoom.serverId,
-        recentRoom: null,
-        roomError: null,
-      } : state),
+      resumeRoom: () =>
+        set((state) =>
+          state.recentRoom
+            ? {
+                ...state.recentRoom,
+                roomId: state.recentRoom.serverId,
+                recentRoom: null,
+                roomError: null,
+              }
+            : state
+        ),
 
       handleServerUpdate: (server) =>
         set((state) => {
           if (server.serverId !== state.serverId) return state;
           const mapped = mapServerToState(server);
+          // Room updates send the catalogue once. Derive availability from team ownership.
+          const pool = server.playerPool?.map(normalizePlayer) ?? state.playerPool;
+          const previous = new Map(state.teams.map((t) => [t.id, t.players.length]));
+          const refreshPool =
+            server.playerPool ||
+            previous.size !== mapped.teams.length ||
+            mapped.teams.some((t) => previous.get(t.id) !== t.players.length);
+          const sold =
+            refreshPool &&
+            new Map(
+              mapped.teams.flatMap((team) => team.players.map((player) => [player.id, player] as const))
+            );
+          const winner = state.lastResolution?.winner;
           return {
             ...mapped,
-            lastResolution: mapped.currentPlayer ? null : state.lastResolution,
+            playerPool: sold
+              ? pool.map(
+                  (player) =>
+                    sold.get(player.id) ??
+                    (player.status === 'sold'
+                      ? {
+                          ...player,
+                          status: 'available' as const,
+                          soldTo: null,
+                          soldPrice: null,
+                          currentTeam: undefined,
+                        }
+                      : player)
+                )
+              : pool,
+            lastResolution:
+              mapped.currentPlayer || (winner && !mapped.teams.some((t) => t.id === winner.id))
+                ? null
+                : state.lastResolution,
             roomError: mapped.currentPlayer?.id !== state.currentPlayer?.id ? null : state.roomError,
           };
         }),
@@ -280,7 +316,7 @@ export const useAuctionStore = create<AuctionStore>()(
       name: 'auctionxi-store',
       version: 1,
       // Old snapshots contain passwords and have no session token.
-      migrate: () => ({} as AuctionStore),
+      migrate: () => ({}) as AuctionStore,
       storage: createJSONStorage(() => sessionStorage),
       partialize: (state) => ({
         serverId: state.serverId,

@@ -1,0 +1,46 @@
+import { readFile } from 'node:fs/promises';
+import { LINEUP_SIZE } from './standings.js';
+
+export const playerRoles = ['Batsman', 'Wicketkeeper-Batsman', 'Bowler', 'All-rounder'];
+
+let catalog;
+
+// Keep one read-only catalogue per process. The auction document only stores
+// the current player and completed purchases, never a copy of every profile.
+export const loadPlayers = async () => {
+  if (catalog) return catalog;
+  const players = JSON.parse(await readFile(new URL('../data/players.json', import.meta.url), 'utf8'));
+  if (!Array.isArray(players) || !players.length) throw new Error('No IPL players found');
+  const ids = new Set();
+  for (const player of players) {
+    if (!player.id || ids.has(player.id) || !player.name || !playerRoles.includes(player.role) ||
+        typeof player.isForeign !== 'boolean' || !Number.isInteger(player.points) ||
+        player.points < 0 || player.points > 100 ||
+        !Array.isArray(player.fit) || player.fit.length !== LINEUP_SIZE ||
+        player.fit.some((fit) => !Number.isInteger(fit) || fit < 0 || fit > 100)) {
+      throw new Error(`Invalid or duplicate IPL player: ${player.name ?? player.id}`);
+    }
+    ids.add(player.id);
+    player.status = 'available';
+    player.basePrice ??= 1;
+  }
+  catalog = players.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'en'));
+  return catalog;
+};
+
+export const roomPlayers = async (server) => {
+  // Existing rooms have room-specific UUIDs, ratings and a frozen draw.
+  // Preserve those identities so the same player cannot be bought twice.
+  const players = server.playerPool?.length ? server.playerPool : await loadPlayers();
+  const sold = new Map();
+  for (const team of server.teams) {
+    for (const player of team.players) sold.set(player.id, player);
+  }
+  return players.map((player) => sold.get(player.id) ?? player);
+};
+
+export const groupByRole = (players) => {
+  const grouped = Object.fromEntries(playerRoles.map((role) => [role, []]));
+  for (const player of players) grouped[player.role].push(player);
+  return grouped;
+};

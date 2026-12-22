@@ -1,26 +1,37 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { emitRemoveTeam } from '../hooks/useAuctionSocket';
 import { useAuctionStore } from '../store/auctionStore';
 
-// Two clicks, so a team is never removed by accident.
-export const RemoveTeamButton = ({ teamId, teamName }: { teamId: string; teamName: string }) => {
-  const canRemove = useAuctionStore((state) => state.user?.role === 'host' && state.status !== 'finished');
+export function RemoveTeamButton({ teamId, teamName }: { teamId: string; teamName: string }) {
+  const canRemove = useAuctionStore(
+    (state) => state.user?.role === 'host' && (state.status === 'waiting' || state.status === 'live')
+  );
   const connected = useAuctionStore((state) => state.socketConnected);
   const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!confirming) return;
+    const timeout = setTimeout(() => setConfirming(false), 6000);
+    return () => clearTimeout(timeout);
+  }, [confirming]);
   if (!canRemove) return null;
   return (
     <button
       type="button"
       disabled={!connected}
-      aria-label={`${confirming ? 'Confirm removing' : 'Remove'} ${teamName}`}
+      aria-label={(confirming ? 'Confirm removing ' : 'Remove ') + teamName}
+      title="Return this squad to the pool and sign the team out"
+      className="remove"
+      aria-pressed={confirming}
       onClick={() => {
         if (confirming) emitRemoveTeam(teamId);
         setConfirming(!confirming);
       }}
       onBlur={() => setConfirming(false)}
-      className="mt-2 rounded-lg border border-red-400/40 px-3 py-1 text-xs font-bold uppercase tracking-widest text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setConfirming(false);
+      }}
     >
       {confirming ? 'Confirm remove?' : 'Remove'}
     </button>
   );
-};
+}

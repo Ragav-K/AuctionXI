@@ -4,6 +4,8 @@ import test from 'node:test';
 import express from 'express';
 import { ServerModel } from '../models/Server.js';
 import serverRoutes from '../routes/serverRoutes.js';
+import { applyBid, removeTeam, resolveCurrentPlayer, selectAuctionPlayer } from '../controllers/serverController.js';
+import { loadPlayers, playerRoles } from '../services/playerCatalog.js';
 import {
   authenticateRoom,
   hashRoomPassword,
@@ -107,6 +109,8 @@ test('lookup and join validate credentials before revealing colors or issuing a 
 
   const credentials = { serverId, serverPassword: password };
   const team = { ...credentials, ownerName: 'Alice', teamName: 'Kings', color: '#001122' };
+  await request('/join', 400, { body: { ...team, color: 'invalid' } });
+  await request('/join', 400, { body: { ...team, teamName: 'a'.repeat(37) } });
   await request('/lookup', 403, { body: { serverId } });
   await request('/join', 403, { body: { ...team, serverPassword: 'incorrect' } });
   assert.equal(rooms.get(serverId).roomSessions.length, 1);
@@ -149,4 +153,90 @@ test('reads require a token scoped to this room and HTTP cannot start auctions o
   }
   await request('/start', 404, { body: { serverId }, token });
   await request('/bid', 404, { body: { serverId, amount: 2 }, token });
+});
+
+test('the directory includes every player; a sale persists the AI peak and only affects its room', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const body = { auctionSettings: { ...auctionSettings, serverPassword: '', autoTimer: false } };
+  const room = await request('/create', 201, { body });
+  const other = await request('/create', 201, { body });
+  const { serverId, token } = room;
+  const { teamId } = await request('/join', 200, {
+    body: { serverId, ownerName: 'Test', teamName: 'Blue', color: '#123456' },
+  });
+  const players = await loadPlayers();
+  assert.ok(players.length > 800);
+  const url = '/' + serverId + '/players';
+  assert.equal(room.playerPool, undefined);
+  assert.equal(rooms.get(serverId).playerPool, undefined);
+  const directory = await request(url, 200, { token });
+  assert.equal(directory.length, players.length);
+  for (const role of playerRoles) {
+    const filtered = await request(url + '?role=' + role, 200, { token });
+    assert.deepEqual(filtered, directory.filter((player) => player.role === role));
+  }
+  await request(url + '?role=unknown', 400, { token });
+  const keeper = directory.find((entry) => entry.role === 'Wicketkeeper-Batsman' && !entry.isForeign);
+  assert.ok(keeper.peak?.matchId);
+  const playerId = keeper.id;
+  await selectAuctionPlayer({ serverId, playerId, basePrice: 2 });
+  await applyBid({ serverId, teamId, playerId, amount: 2.10 });
+  await resolveCurrentPlayer({ serverId, playerId });
+  const sold = await request(url + '?status=sold', 200, { token });
+  assert.equal(sold.length, 1);
+  assert.equal(sold[0].id, keeper.id);
+  assert.equal(keeper.fit.length, 11);
+  assert.deepEqual(sold[0].fit, keeper.fit);
+  assert.deepEqual(sold[0].peak, keeper.peak);
+  assert.deepEqual(sold[0].stats, keeper.stats);
+  assert.equal(sold[0].country, keeper.country);
+  assert.equal(sold[0].image, keeper.image);
+  assert.equal(sold[0].soldTo.id, teamId);
+  assert.equal(rooms.get(serverId).teams[0].totalPoints, keeper.points);
+  assert.equal((await request(url + '?status=available', 200, { token })).length, players.length - 1);
+  assert.equal((await request(url, 200, { token })).length, players.length);
+  assert.equal((await request('/' + other.serverId + '/players?status=sold', 200, { token: other.token })).length, 0);
+  await assert.rejects(selectAuctionPlayer({ serverId, playerId, basePrice: 2 }), /processed/);
+  await removeTeam(serverId, teamId);
+  assert.equal(rooms.get(serverId).playerPool, undefined);
+  assert.deepEqual(await request(url, 200, { token }), directory);
+});
+
+test('concurrent joins in a room cannot overwrite a team or exceed capacity', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const body = { auctionSettings: { ...auctionSettings, serverPassword: '' } };
+  const { serverId } = await request('/create', 201, { body });
+  const join = (name, color, status) => request('/join', status, {
+    body: { serverId, ownerName: name, teamName: name, color },
+  });
+  await Promise.all([join('A', '#111111', 200), join('B', '#222222', 200)]);
+  await join('C', '#333333', 400);
+  assert.equal(rooms.get(serverId).teams.length, 2);
+  assert.equal(rooms.get(serverId).roomSessions.length, 3);
+});
+
+test('unlimited rooms accept more teams, and lobby removal revokes access and frees the name and color', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const body = { auctionSettings: { ...auctionSettings, serverPassword: '', noTeamLimit: true } };
+  const room = await request('/create', 201, { body });
+  const { serverId } = room;
+  assert.equal(room.auctionSettings.noTeamLimit, true);
+  assert.equal(room.auctionRules.teams, 0);
+  assert.equal(room.auctionSettings.teamCount, 0);
+  assert.equal(room.auctionSettings.maxTeams, 0);
+  const join = (name, color) => request('/join', 200, {
+    body: { serverId, ownerName: name, teamName: name, color },
+  });
+  const a = await join('A', '#111111');
+  const b = await join('B', '#222222');
+  await join('C', '#333333');
+  assert.equal(rooms.get(serverId).teams.length, 3);
+  await removeTeam(serverId, a.teamId);
+  assert.equal(rooms.get(serverId).status, 'waiting');
+  await request('/' + serverId, 401, { token: a.token });
+  await request('/' + serverId, 200, { token: b.token });
+  const replacement = await join('A', '#111111');
+  assert.notEqual(replacement.teamId, a.teamId);
+  assert.notEqual(replacement.token, a.token);
+  await request('/' + serverId, 401, { token: a.token });
 });

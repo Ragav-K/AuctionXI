@@ -1,0 +1,36 @@
+{
+  "source": "https://cricsheet.org/downloads/ipl_json.zip",
+  "sha256": "46ff2f5e41147510a55502e52ea8761b216a319974cad907d6ff2d8c2d4be495",
+  "fromDate": "2008-04-18",
+  "throughDate": "2026-05-31",
+  "matches": 1243,
+  "players": 809,
+  "appearances": 27909,
+  "matchesWithAward": 1234,
+  "validation": {
+    "year": 2026,
+    "matchesWithAward": 73,
+    "top1": 42,
+    "top3": 61
+  },
+  "scoringWeights": {
+    "runs": 0.092612336,
+    "battingSurplus": 0.056349692,
+    "wickets": 1.668018161,
+    "bowlingSavings": 0.109604327,
+    "fieldingDismissals": 0.1973308,
+    "stumpings": 0.582192821,
+    "won": 0.0
+  },
+  "battingOrder": {
+    "priorInnings": 4,
+    "innings": 19111,
+    "roleOnlyPlayers": 68,
+    "validation": {
+      "year": 2026,
+      "innings": 1137,
+      "withinOne": 885,
+      "roleOnlyWithinOne": 666
+    }
+  }
+}

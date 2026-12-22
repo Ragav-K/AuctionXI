@@ -1,101 +1,158 @@
-import React from 'react';
-import { Shield, Users } from 'lucide-react';
-import { Card } from './shared';
-import type { RoleRules, Team } from '../types/auction';
+import { Sparkles, LockKeyhole } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuctionStore } from '../store/auctionStore';
+import { emitSetLineup } from '../hooks/useAuctionSocket';
+import { roleName, money } from '../lib/auction';
+import { positions, place, bestXI, fitValue } from '../lib/lineup';
+import { Portrait } from './shared';
+import type { Team, Player } from '../types/auction';
 
-const formatRoleLimit = (current = 0, limit = 0) => `${current} / ${limit}`;
-
-export const MySquadCard = ({
-  team,
-  roleRules,
-  maxPlayers,
-  maxForeign,
-}: {
-  team: Team | null;
-  roleRules: RoleRules;
-  maxPlayers: number;
-  maxForeign: number;
-}) => {
-  return (
-    <Card className="bg-white/5 border-white/10 flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Shield className="w-4 h-4 text-gold" />
-          <h4 className="text-xs font-black uppercase tracking-widest">My Squad</h4>
-        </div>
-        <span className="text-[10px] uppercase tracking-widest text-white/40">
-          {team?.name ?? 'Spectator'}
+export function MySquadCard({ team, editable = false }: { team: Team; editable?: boolean }) {
+  const { auctionSettings: settings, status, socketConnected } = useAuctionStore();
+  const { players } = team;
+  const lineup = team.lineup ?? positions.map((_, index) => players[index]?.id ?? null);
+  const starters = lineup.map((id) => players.find((p) => p.id === id));
+  const bench = players.filter((player) => !lineup.includes(player.id));
+  const canEdit = editable && (status === 'live' || status === 'lineup');
+  const rules = settings.rosterRequirements;
+  const lineupMode = settings.rankingMode === 'lineup';
+  function row(player: Player | undefined, index: number) {
+    const reserve = index < 0;
+    const fit = player?.fit?.[index];
+    return (
+      <li key={reserve ? player!.id : index} className={'slot' + (!player ? ' vacant' : '')}>
+        <span className="slot-num">{reserve ? 'R' : String(index + 1).padStart(2, '0')}</span>
+        {player ? <Portrait player={player} /> : <span className="portrait" />}
+        <span className="player-name">
+          <b>{player?.name ?? positions[index]}</b>
+          <small>
+            {player ? roleName(player.role) + ' · ' + money(player.soldPrice ?? 0) : 'Open slot'}
+          </small>
         </span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 text-xs text-white/60">
-        <div>
-          <p className="uppercase tracking-widest mb-1">Batsmen</p>
-          <p className="text-base font-black text-white">
-            {formatRoleLimit(team?.batsmenCount, roleRules.batsmen)}
-          </p>
-        </div>
-        <div>
-          <p className="uppercase tracking-widest mb-1">Bowlers</p>
-          <p className="text-base font-black text-white">
-            {formatRoleLimit(team?.bowlersCount, roleRules.bowlers)}
-          </p>
-        </div>
-        <div>
-          <p className="uppercase tracking-widest mb-1">All-rounders</p>
-          <p className="text-base font-black text-white">
-            {formatRoleLimit(team?.allRoundersCount, roleRules.allRounders)}
-          </p>
-        </div>
-        <div>
-          <p className="uppercase tracking-widest mb-1">Wicketkeepers</p>
-          <p className="text-base font-black text-white">
-            {(team?.wicketkeepersCount ?? 0)} / min {roleRules.wicketkeepers ?? 1}
-          </p>
-        </div>
-        <div>
-          <p className="uppercase tracking-widest mb-1">Overseas</p>
-          <p className="text-base font-black text-white">
-            {formatRoleLimit(team?.foreignCount, maxForeign)}
-          </p>
-        </div>
-        <div>
-          <p className="uppercase tracking-widest mb-1">Total</p>
-          <p className="text-base font-black text-white">
-            {(team?.players?.length ?? 0)} / {maxPlayers}
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-white/10 overflow-hidden">
-        <div className="grid grid-cols-[minmax(0,1fr)_32px_48px] gap-2 px-3 py-3 text-[10px] uppercase tracking-widest text-white/40 bg-white/5">
-          <span>Player</span>
-          <span>Pts</span>
-          <span>Price</span>
-        </div>
-        <div className="max-h-64 overflow-y-auto divide-y divide-white/5">
-          {(team?.players ?? []).map((player) => (
-            <div
-              key={`${player.id}-${player.soldPrice ?? 0}`}
-              className="grid grid-cols-[minmax(0,1fr)_32px_48px] gap-2 px-3 py-3 text-sm"
+        {player && (
+          <>
+            <span className="fit">
+              <b>{player.points} pts</b>
+              {fit != null && (
+                <small
+                  className={fit >= 85 ? 'lime' : ''}
+                  title={(fitValue(player, index) / 200).toFixed(2) + ' XI pts'}
+                >
+                  {fit}% fit
+                </small>
+              )}
+            </span>
+            {canEdit && (
+              <select
+                aria-label={'Position for ' + player.name}
+                value={index}
+                disabled={!socketConnected}
+                onChange={(e) => emitSetLineup(place(lineup, player.id, Number(e.target.value)), lineup)}
+              >
+                {reserve && (
+                  <option value={-1} disabled>
+                    Reserve
+                  </option>
+                )}
+                {positions.map((label, i) => (
+                  <option key={i} value={i}>
+                    {i + 1} · {label} {player.fit ? '(' + player.fit[i] + '%)' : ''}{' '}
+                    {starters[i] && i !== index ? '↔ ' + starters[i]!.name : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
+      </li>
+    );
+  }
+  return (
+    <div className="squad-layout">
+      <section className="card xi">
+        <div className="section-head row spread">
+          <h2>Playing XI</h2>
+          {canEdit && players.length > 0 ? (
+            <button
+              className="text-link"
+              disabled={!socketConnected}
+              onClick={() => emitSetLineup(bestXI(players), lineup)}
             >
-              <span className="font-bold [overflow-wrap:anywhere]">
-                {player.name}
-                <span className="block text-xs font-normal text-white/60">{player.role}</span>
-                {player.isForeign && <span className="block text-[10px] text-gold">Overseas</span>}
-              </span>
-              <span>{player.points ?? 0}</span>
-              <span className="text-gold font-bold">{(player.soldPrice ?? 0).toFixed(2)}</span>
-            </div>
-          ))}
-          {!team?.players?.length && (
-            <div className="px-4 py-8 text-center text-sm text-white/40">
-              <Users className="w-5 h-5 mx-auto mb-2 opacity-50" />
-              Your squad will populate here after purchases.
-            </div>
-          )}
+              <Sparkles size={16} /> Auto-pick XI
+            </button>
+          ) : status === 'finished' ? (
+            <LockKeyhole size={16} />
+          ) : null}
         </div>
-      </div>
-    </Card>
+        {canEdit && players.length > 0 && (
+          <p className="note">
+            Select a position to move or swap a player. Changes save automatically. Auto-pick sets the
+            highest scoring XI.
+          </p>
+        )}
+        {!players.length && (
+          <p className="note">
+            No players bought yet.{' '}
+            {editable && (
+              <Link className="lime" to="/auction/live">
+                Back to auction
+              </Link>
+            )}
+          </p>
+        )}
+        <ol>{starters.map(row)}</ol>
+        {!!bench.length && (
+          <>
+            <h3 className="section-head">Reserves</h3>
+            <ul>{bench.map((p) => row(p, -1))}</ul>
+          </>
+        )}
+      </section>
+      <aside className="card squad-info">
+        <span className="kicker">Squad summary</span>
+        <h2>{team.name}</h2>
+        <div className="metrics">
+          <div>
+            <small>Total points</small>
+            <b className={!lineupMode ? 'lime' : ''}>{team.totalPoints}</b>
+          </div>
+          <div>
+            <small>XI score</small>
+            <b className={lineupMode ? 'lime' : ''}>{team.lineupPoints ?? 0}</b>
+          </div>
+          <div>
+            <small>Purse</small>
+            <b>{money(team.budget)}</b>
+          </div>
+        </div>
+        {[
+          ['Players', players.length, settings.playersPerTeam],
+          ['Wicketkeeper', Math.min(1, team.wicketkeepersCount ?? 0), 1],
+          ['Batsmen', team.batsmenCount, rules.batsmen],
+          ['Bowlers', team.bowlersCount, rules.bowlers],
+          ['All-rounders', team.allRoundersCount, rules.allRounders],
+          ['Overseas', team.foreignCount, settings.maxForeignPlayers],
+        ].map(([label, count, max]) => (
+          <div key={label} className="row spread count">
+            <span>{label}</span>
+            <b>
+              {count} / {max}
+            </b>
+          </div>
+        ))}
+        <p className="note">
+          Extra keepers fill batting slots.{' '}
+          {lineupMode ? 'Ranked by XI score.' : 'Ranked by total points.'}
+        </p>
+        <details>
+          <summary>How position fit works</summary>
+          <p>
+            Fit estimates where a player bats best using IPL batting history and role. Players without a
+            batting innings use their role. A starter earns half their AI Peak plus the other half scaled
+            by fit. Reserves only count towards total points.
+          </p>
+        </details>
+      </aside>
+    </div>
   );
-};
+}

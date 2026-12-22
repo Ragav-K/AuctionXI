@@ -1,79 +1,223 @@
-import React from 'react';
-import { motion } from 'motion/react';
-import type { Screen } from '../types/auction';
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { ArrowLeft, ArrowUpRight, Sparkles } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { initials, roleName } from '../lib/auction';
+import type { Player, PeakMatch } from '../types/auction';
 
-export const Button = ({ 
-  children, 
-  variant = 'primary', 
-  className = '', 
-  onClick,
-  glow = false,
-  disabled = false
-}: { 
-  children: React.ReactNode; 
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost'; 
-  className?: string;
-  onClick?: () => void;
-  glow?: boolean;
-  disabled?: boolean;
-}) => {
-  const variants = {
-    primary: 'bg-neon-green text-navy-deep font-bold hover:bg-white transition-all duration-300',
-    secondary: 'bg-gold text-navy-deep font-bold hover:bg-white transition-all duration-300',
-    outline: 'border border-white/20 text-white hover:bg-white/10 transition-all duration-300',
-    ghost: 'text-white/60 hover:text-white transition-all duration-300'
-  };
-
-  return (
-    <motion.button
-      whileHover={{ scale: 1.02 }}
-      whileTap={{ scale: 0.98 }}
-      disabled={disabled}
-      onClick={disabled ? undefined : onClick}
-      className={`px-8 py-4 rounded-xl flex items-center justify-center gap-2 ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${variants[variant]} ${glow ? (variant === 'primary' ? 'glow-green' : 'glow-gold') : ''} ${className}`}
-    >
-      {children}
-    </motion.button>
+export function Brand({ room = false }: { room?: boolean }) {
+  const content = (
+    <>
+      <img src="/mark.svg" width="44" height="35" alt="" />
+      Auction<span>XI</span>
+    </>
   );
-};
-
-interface InputProps {
-  label: string;
-  placeholder: string;
-  type?: string;
-  icon?: React.ComponentType<{ className?: string }>;
-  value?: string | number;
-  onChange?: (value: string) => void;
-  name?: string;
-  disabled?: boolean;
+  return room ? (
+    <span className="brand">{content}</span>
+  ) : (
+    <Link to="/" className="brand" aria-label="AuctionXI home">
+      {content}
+    </Link>
+  );
 }
 
-export const Input = ({ label, placeholder, type = 'text', icon: Icon, value, onChange, name, disabled }: InputProps) => {
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    onChange?.(event.target.value);
-  };
-
+export function PublicHeader() {
   return (
-    <div className="space-y-2 w-full">
-      <label className="text-xs font-semibold uppercase tracking-widest text-white/40 ml-1">{label}</label>
-      <div className="relative">
-        {Icon && <Icon className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-white/20" />}
-        <input 
-          type={type}
-          name={name}
-          value={value}
-          onChange={handleChange}
-          placeholder={placeholder}
-          disabled={disabled}
-          className={`w-full bg-white/5 border border-white/10 rounded-xl py-4 ${Icon ? 'pl-12' : 'px-4'} pr-4 focus:outline-none focus:border-neon-green/50 transition-colors placeholder:text-white/20 disabled:opacity-60 disabled:cursor-not-allowed`}
+    <header className="mast">
+      <div className="wrap mast-inner">
+        <Brand />
+        <nav className="public-links" aria-label="Explore">
+          <Link to="/players">Players</Link>
+          <Link to="/rules" className="desktop-link">
+            How to play
+          </Link>
+          <Link to="/join" className="secondary">
+            Join room <ArrowUpRight size={17} />
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+export function FormPage({
+  title,
+  subtitle,
+  children,
+  back,
+  wide,
+}: {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+  back?: () => void;
+  wide?: boolean;
+}) {
+  return (
+    <main className="entry">
+      <div className={'entry-inner' + (wide ? ' wide' : '')}>
+        <div className="row spread">
+          <Brand />
+          {back ? (
+            <button className="back" onClick={back}>
+              <ArrowLeft /> Back
+            </button>
+          ) : (
+            <Link className="back" to="/">
+              <ArrowLeft />
+              Home
+            </Link>
+          )}
+        </div>
+        <section className="card form-card">
+          <div className="form-intro">
+            <h1 className="display">{title}</h1>
+            <p className="muted">{subtitle}</p>
+          </div>
+          {children}
+        </section>
+      </div>
+    </main>
+  );
+}
+
+export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input {...props} />
+    </label>
+  );
+}
+
+// Optional local replacements work in the directory, live auction and older squads.
+const localPortraits = import.meta.glob<string>('../portraits/*.{webp,jpg,jpeg,png}', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+const portraitById = new Map(
+  Object.entries(localPortraits).map(([path, url]) => [path.split('/').pop()!.split('.')[0], url])
+);
+
+export function Portrait({ player, large = false }: { player: Player; large?: boolean }) {
+  const [broken, setBroken] = useState('');
+  const src = portraitById.get(player.id) || player.image;
+  return (
+    <span className={large ? 'portrait large' : 'portrait'}>
+      {src && broken !== src ? (
+        <img
+          key={src}
+          src={src}
+          alt={player.name}
+          onError={() => setBroken(src)}
+          loading={large ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
         />
+      ) : (
+        <span className="initials" aria-label={player.name}>
+          {initials(player.name)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function PeakBadge({ player }: { player: Player }) {
+  return (
+    <div className="score">
+      <span>
+        <Sparkles size={16} strokeWidth={2.5} /> AI Peak <strong>{player.points ?? '–'}</strong>
+      </span>
+    </div>
+  );
+}
+
+export function peakLine(peak: PeakMatch) {
+  const parts = [];
+  if (peak.balls || peak.runs) parts.push(peak.runs + ' runs (' + peak.balls + ')');
+  if (peak.ballsBowled || peak.wickets) parts.push(peak.wickets + '/' + peak.runsConceded + ' bowling');
+  if (peak.catches) parts.push(peak.catches + (peak.catches === 1 ? ' catch' : ' catches'));
+  if (peak.stumpings) parts.push(peak.stumpings + (peak.stumpings === 1 ? ' stumping' : ' stumpings'));
+  if (peak.runOuts) parts.push(peak.runOuts + (peak.runOuts === 1 ? ' run out' : ' run outs'));
+  return parts.join(' · ') || 'No individual figures recorded';
+}
+
+export function PlayerEvidence({ player }: { player: Player }) {
+  const { peak, stats } = player;
+  return (
+    <div className="evidence">
+      {peak && (
+        <div>
+          <div className="row spread">
+            <span className="kicker">Peak performance</span>
+            <span className="date">
+              {new Date(peak.date + 'T00:00:00Z').toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+                timeZone: 'UTC',
+              })}
+            </span>
+          </div>
+          <strong>{peakLine(peak)}</strong>
+          <p className="muted">
+            {peak.team} vs {peak.opponent}
+          </p>
+          {peak.playerOfMatch && <span className="award">Player of the Match</span>}
+        </div>
+      )}
+      {stats && (
+        <div className="metrics">
+          {[
+            ['Matches', stats.matches],
+            ['Runs', stats.runs],
+            ['Wickets', stats.wickets],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <small>{label}</small>
+              <b>{value ?? '–'}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      <details>
+        <summary>How AI Peak works</summary>
+        <p>
+          Our model learns from IPL Player of the Match awards. It scores each appearance using batting,
+          bowling and fielding figures. The highest match rating sets the player’s points out of 100.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+export function PlayerHeader({ player }: { player: Player }) {
+  return (
+    <div className="profile-head">
+      <Portrait player={player} large />
+      <div>
+        <PeakBadge player={player} />
+        <h2 className="display">{player.name}</h2>
+        <span>
+          {roleName(player.role)} · {player.country || (player.isForeign ? 'Overseas' : 'India')}
+        </span>
       </div>
     </div>
   );
-};
+}
 
-export const Card = ({ children, className = "" }: { children: React.ReactNode, className?: string }) => (
-  <div className={`glass-card rounded-2xl p-6 ${className}`}>
-    {children}
-  </div>
-);
+export function Attribution() {
+  return (
+    <footer className="credit">
+      Match data from{' '}
+      <a href="https://cricsheet.org/" target="_blank" rel="noreferrer">
+        Cricsheet
+      </a>{' '}
+      ·{' '}
+      <a href="https://opendatacommons.org/licenses/by/1-0/" target="_blank" rel="noreferrer">
+        ODC-By 1.0
+      </a>
+    </footer>
+  );
+}

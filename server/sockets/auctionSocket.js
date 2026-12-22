@@ -1,17 +1,22 @@
 import {
   applyBid,
+  finalizeLineups,
   finishAuction,
-  getLeaderboard,
   removeTeam,
   resolveCurrentPlayer,
   RuleError,
   selectAuctionPlayer,
+  setLineup,
   settleCurrentPlayer,
 } from '../controllers/serverController.js';
 import { authenticateRoom, publicServer } from '../services/roomAuth.js';
+import { roomPlayers } from '../services/playerCatalog.js';
+import { inRoom } from '../services/roomQueue.js';
 
 const roomIdFrom = (payload) =>
   typeof payload?.serverId === 'string' ? payload.serverId : null;
+
+const teamChannel = (serverId, teamId) => `${serverId}:${teamId}`;
 
 const requirePlayer = (payload) => {
   if (typeof payload.playerId !== 'string' || !payload.playerId) {
@@ -21,19 +26,7 @@ const requirePlayer = (payload) => {
 };
 
 export const initAuctionSocket = (io) => {
-  const queues = new Map();
   const clocks = new Map();
-
-  // A bid, the host's decision and a timeout can arrive on the same turn.
-  // Serialize room reads and writes so only one can resolve a round.
-  const inRoom = (serverId, operation) => {
-    const previous = queues.get(serverId) ?? Promise.resolve();
-    const current = previous.then(operation, operation);
-    queues.set(serverId, current);
-    return current.finally(() => {
-      if (queues.get(serverId) === current) queues.delete(serverId);
-    });
-  };
 
   const stopClock = (serverId) => {
     const clock = clocks.get(serverId);
@@ -41,28 +34,19 @@ export const initAuctionSocket = (io) => {
     clocks.delete(serverId);
   };
 
-  const broadcast = (server, { teamsChanged = true, leaderboard } = {}) => {
+  const broadcast = (server) => {
     const snapshot = publicServer(server);
-    const { serverId, teams } = snapshot;
-    const room = io.to(serverId);
-    room.emit('serverUpdate', snapshot);
-    if (teamsChanged) {
-      room.emit('teamUpdate', { serverId, teams });
-      room.emit('leaderboardUpdate', { serverId, teams, leaderboard: leaderboard ?? getLeaderboard(server) });
-    }
-    return snapshot.currentAuction;
+    io.to(server.serverId).emit('serverUpdate', snapshot);
+    return snapshot;
   };
 
   const publishResult = ({ server, resolution, leaderboard }) => {
     const { serverId } = server;
     stopClock(serverId);
-    const currentAuction = broadcast(server, { leaderboard });
+    const { currentAuction } = broadcast(server);
     const room = io.to(serverId);
     const result = { serverId, resolution, currentAuction };
-    room.emit(resolution?.status === 'sold' ? 'playerSold' : 'playerUnsold', {
-      ...result,
-      leaderboard,
-    });
+    room.emit(resolution?.status === 'sold' ? 'playerSold' : 'playerUnsold', result);
     room.emit('auctionEnded', result);
     for (const team of leaderboard) {
       if (team.isEliminated) room.emit('eliminationUpdate', { serverId, team });
@@ -111,10 +95,7 @@ export const initAuctionSocket = (io) => {
   io.on('connection', (socket) => {
     let membership = null;
     const leave = () => {
-      if (membership?.role) {
-        socket.leave(membership.serverId);
-        if (membership.teamId) socket.leave(`${membership.serverId}:${membership.teamId}`);
-      }
+      membership?.channels?.forEach((channel) => socket.leave(channel));
       membership = null;
     };
 
@@ -135,15 +116,19 @@ export const initAuctionSocket = (io) => {
         await inRoom(serverId, async () => {
           if (membership !== request) return;
           const { server, role, teamId } = await authenticateRoom(serverId, payload.token);
+          const playerPool = await roomPlayers(server);
           // A user may leave or switch rooms while authentication is in progress.
           if (membership !== request) return;
-          await socket.join(serverId);
-          if (membership !== request) return socket.leave(serverId);
-          // A private channel lets the server tell one team it was removed.
-          if (teamId) await socket.join(`${serverId}:${teamId}`);
+          // Existing members only need updated standings. Send the complete
+          // catalogue privately to the joining socket, never on ordinary bids.
+          const snapshot = broadcast(server);
+          const channels = teamId ? [serverId, teamChannel(serverId, teamId)] : [serverId];
+          await socket.join(channels);
+          if (membership !== request) return channels.forEach((channel) => socket.leave(channel));
+          request.channels = channels;
           request.role = role;
           request.teamId = teamId;
-          broadcast(server);
+          socket.emit('serverUpdate', { ...snapshot, playerPool });
           syncClock(server);
           socket.emit('roomJoined', { serverId });
         });
@@ -168,10 +153,11 @@ export const initAuctionSocket = (io) => {
         try {
           if (!member?.role || member.serverId !== serverId) throw new RuleError('Join the room first');
           if (member.role !== role) {
-            throw new RuleError(role === 'host' ? 'Only the auctioneer can do that' : 'Only teams can bid');
+            throw new RuleError(role === 'host' ? 'Only the auctioneer can do that' : 'Only teams can do that');
           }
           await inRoom(serverId, async () => {
-            if (membership !== member) return;
+            // A removal can evict every tab for a team while an action is queued.
+            if (membership !== member || !socket.rooms.has(serverId)) return;
             const clock = clocks.get(serverId);
             if (clock && clock.endsAt <= Date.now()) throw new RuleError('The round has expired');
             await action(payload, member.teamId);
@@ -194,7 +180,7 @@ export const initAuctionSocket = (io) => {
         playerId: requirePlayer(payload),
         basePrice,
       });
-      const auction = broadcast(server);
+      const { currentAuction: auction } = broadcast(server);
       io.to(serverId).emit('auctionStarted', { serverId, auction });
       syncClock(server);
     });
@@ -202,7 +188,7 @@ export const initAuctionSocket = (io) => {
     onAction('placeBid', 'participant', async (payload, teamId) => {
       const { serverId, amount } = payload;
       const server = await applyBid({ serverId, teamId, playerId: requirePlayer(payload), amount });
-      const { currentBid, highestBidder, bidHistory } = broadcast(server, { teamsChanged: false });
+      const { currentAuction: { currentBid, highestBidder, bidHistory } } = broadcast(server);
       io.to(serverId).emit('bidUpdate', { serverId, currentBid, highestBidder, bidHistory });
       syncClock(server);
     });
@@ -212,6 +198,7 @@ export const initAuctionSocket = (io) => {
         const result = await resolveCurrentPlayer({
           serverId: payload.serverId,
           playerId: requirePlayer(payload),
+          expectedBidId: payload.expectedBidId,
           outcome,
         });
         publishResult(result);
@@ -221,11 +208,19 @@ export const initAuctionSocket = (io) => {
     onAction('removeTeam', 'host', async ({ serverId, teamId }) => {
       if (typeof teamId !== 'string' || !teamId) throw new RuleError('Select a team first');
       const server = await removeTeam(serverId, teamId);
-      const channel = `${serverId}:${teamId}`;
+      const channel = teamChannel(serverId, teamId);
       io.to(channel).emit('teamRemoved', { serverId });
-      io.in?.(channel).socketsLeave(serverId);
+      io.in(channel).socketsLeave([serverId, channel]);
       broadcast(server);
       syncClock(server);
+    });
+
+    onAction('setLineup', 'participant', async ({ serverId, lineup, previous }, teamId) => {
+      broadcast(await setLineup({ serverId, teamId, lineup, previous }));
+    });
+
+    onAction('finalizeLineups', 'host', async ({ serverId }) => {
+      broadcast(await finalizeLineups(serverId));
     });
 
     onAction('finishAuction', 'host', async ({ serverId }) => {

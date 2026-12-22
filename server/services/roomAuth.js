@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ServerModel } from '../models/Server.js';
+import { rankedTeams } from './standings.js';
 
 const deriveKey = promisify(scrypt);
 const digest = (token) => createHash('sha256').update(token).digest('hex');
@@ -46,10 +47,11 @@ export const authenticateRoom = async (serverId, token) => {
 
 export const publicServer = (server) => {
   const snapshot = server.toObject({ getters: true, virtuals: true });
-  const { serverId, status, auctionSettings, auctionRules, teams, playerPool, soldPlayers, currentAuction } = snapshot;
+  const { serverId, status, auctionSettings, auctionRules, currentAuction } = snapshot;
   delete auctionSettings.serverPassword;
+  auctionSettings.noTeamLimit ??= (auctionRules?.teams ?? auctionSettings.teamCount ?? auctionSettings.maxTeams) === 0;
   if (currentAuction?.auctionStatus === 'running' && currentAuction.endsAt) {
     currentAuction.timer = Math.max(0, Math.ceil((new Date(currentAuction.endsAt).getTime() - Date.now()) / 1000));
   }
-  return { serverId, status, auctionSettings, auctionRules, teams, playerPool, soldPlayers, currentAuction };
+  return { serverId, status, auctionSettings, auctionRules, teams: rankedTeams(snapshot), currentAuction };
 };

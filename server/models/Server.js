@@ -36,6 +36,8 @@ const auctionRulesSchema = new mongoose.Schema(
 const auctionSettingsSchema = new mongoose.Schema(
   {
     teamCount: Number,
+    noTeamLimit: Boolean,
+    rankingMode: { type: String, enum: ['points', 'lineup'], default: 'points' },
     budget: Number,
     maxPlayers: Number,
     playersPerTeam: Number,
@@ -56,6 +58,7 @@ const auctionSettingsSchema = new mongoose.Schema(
 
 const bidEntrySchema = new mongoose.Schema(
   {
+    id: String,
     teamId: String,
     teamName: String,
     amount: Number,
@@ -115,21 +118,18 @@ const serverSchema = new mongoose.Schema(
     roomSessions: { type: [roomSessionSchema], default: [] },
     status: {
       type: String,
-      enum: ['waiting', 'live', 'finished'],
+      enum: ['waiting', 'live', 'lineup', 'finished'],
       default: 'waiting',
     },
     auctionSettings: auctionSettingsSchema,
     teams: { type: [teamSchema], default: [] },
-    playerPool: { type: [playerSchema], default: [] },
+    // Only populated by legacy rooms that embedded the catalogue and sale history.
+    playerPool: { type: [playerSchema], default: undefined },
+    soldPlayers: { type: [playerSchema], default: undefined },
+    auctionRules: { type: auctionRulesSchema, default: null },
     currentAuction: currentAuctionSchema,
   },
   { timestamps: true, optimisticConcurrency: true }
 );
-
-serverSchema.add({
-  auctionRules: { type: auctionRulesSchema, default: null },
-  auctionPool: { type: [playerSchema], default: [] },
-  soldPlayers: { type: [playerSchema], default: [] },
-});
 
 export const ServerModel = mongoose.model('Server', serverSchema);

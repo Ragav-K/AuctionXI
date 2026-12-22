@@ -1,15 +1,11 @@
-import fs from 'fs/promises';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
 import { ServerModel } from '../models/Server.js';
 import { publicServer, hashRoomPassword, verifyRoomPassword, issueSession } from '../services/roomAuth.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const playerDatasetCandidates = [
-  path.join(__dirname, '..', 'data', 'players.json'),
-];
+import { loadPlayers, groupByRole, playerRoles, roomPlayers } from '../services/playerCatalog.js';
+import {
+  isWicketkeeper, LINEUP_SIZE, lineupError, roleKey, updateTeamMetrics, updateAllTeamMetrics,
+} from '../services/standings.js';
 
 const DEFAULT_TIMER_DURATION = 30;
 const MIN_BASE_LAKHS = 1;
@@ -28,65 +24,9 @@ const toLakhs = (crores) => {
 // Every squad must include at least this many wicketkeepers. Fixed, not host-editable.
 const MIN_WICKETKEEPERS = 1;
 
-const isWicketkeeper = (player) =>
-  (player?.role ?? '').trim().toLowerCase().startsWith('wicketkeeper');
-
-const ROLE_LABEL_MAP = {
-  batsmen: 'Batsman',
-  bowlers: 'Bowler',
-  allRounders: 'All-rounder',
-};
-
-let cachedPlayers = null;
-
-const loadPlayers = async () => {
-  if (cachedPlayers) return cachedPlayers;
-  for (const datasetPath of playerDatasetCandidates) {
-    try {
-      const file = await fs.readFile(datasetPath, 'utf-8');
-      const players = JSON.parse(file);
-      if (players.some((player) => typeof player.isForeign !== 'boolean')) {
-        throw new Error('Every player in the dataset must have a domestic or overseas designation');
-      }
-      cachedPlayers = players;
-      return cachedPlayers;
-    } catch (error) {
-      if (error?.code !== 'ENOENT') {
-        throw error;
-      }
-    }
-  }
-
-  throw new Error('Player dataset file not found');
-};
-
 export const warmServerResources = async () => {
   await loadPlayers();
 };
-
-const shuffle = (arr) => {
-  const clone = [...arr];
-  for (let i = clone.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [clone[i], clone[j]] = [clone[j], clone[i]];
-  }
-  return clone;
-};
-
-const categorizePlayer = (points = 0) => {
-  if (points >= 90) return 'Platinum';
-  if (points >= 80) return 'Gold';
-  if (points >= 70) return 'Silver';
-  return 'Bronze';
-};
-
-const buildPlayerPool = (rawPlayers = []) =>
-  rawPlayers.map((player) => ({
-    ...player,
-    id: player.id ?? uuidv4(),
-    category: player.category ?? categorizePlayer(player.points ?? 0),
-    status: 'available',
-  }));
 
 const buildEmptyAuctionState = () => ({
   currentPlayer: null,
@@ -156,25 +96,6 @@ const validateForeignLimit = (foreignPlayers, playersPerTeam) => {
   }
 };
 
-const normalizeRoleLabel = (role = '') => {
-  const label = role.trim().toLowerCase();
-  return label === 'wicketkeeper-batsman' || label === 'wicketkeeper' ? 'batsman' : label;
-};
-
-const groupPlayersByCategory = (players) => {
-  const grouped = {
-    Platinum: [],
-    Gold: [],
-    Silver: [],
-    Bronze: [],
-  };
-  players.forEach((player) => {
-    const bucket = grouped[player.category] ?? grouped.Bronze;
-    bucket.push(player);
-  });
-  return grouped;
-};
-
 const buildAuctionPool = async (rules) => {
   const { teams, playersPerTeam, roleRules, maxForeignPlayers } = rules;
   if (!Number.isSafeInteger(teams) || teams <= 0) {
@@ -186,118 +107,53 @@ const buildAuctionPool = async (rules) => {
   validateRoleDistribution(roleRules, playersPerTeam);
   validateForeignLimit(maxForeignPlayers, playersPerTeam);
 
-  const allPlayers = buildPlayerPool(await loadPlayers());
-  if (allPlayers.length < teams * playersPerTeam) {
+  const players = await loadPlayers();
+  if (players.length < teams * playersPerTeam) {
     throw new RuleError('Not enough players in dataset. Reduce the team count or squad size.');
   }
 
-  // Reserve the unavoidable overseas slots for each role before drawing any
-  // extras. Otherwise a random draw can make a valid set of squads impossible.
-  const roles = Object.entries(ROLE_LABEL_MAP).map(([key, label]) => {
-    // Keepers share the batsman pool, so it must also cover the keeper slots.
+  // Validate the minimum overseas slots needed, without sampling or hiding
+  // anyone from the directory. Keepers are included in the batsman supply.
+  const grouped = groupByRole(players);
+  const keepers = grouped['Wicketkeeper-Batsman'];
+  const supply = {
+    batsmen: [...grouped.Batsman, ...keepers],
+    bowlers: grouped.Bowler,
+    allRounders: grouped['All-rounder'],
+  };
+  const keeperSlots = teams * MIN_WICKETKEEPERS;
+  if (keepers.length < keeperSlots) {
+    throw new RuleError(`Not enough wicketkeepers. Required ${keeperSlots}, found ${keepers.length}.`);
+  }
+  const domesticCount = (pool) => pool.filter((player) => !player.isForeign).length;
+  let requiredForeign = 0;
+  for (const [key, pool] of Object.entries(supply)) {
+    // Keepers share the batsman supply, so it must also cover the keeper slots.
     const needed = teams * (roleRules[key] + (key === 'batsmen' ? MIN_WICKETKEEPERS : 0));
-    const pool = allPlayers.filter((player) => normalizeRoleLabel(player.role) === label.toLowerCase());
     if (pool.length < needed) {
-      throw new RuleError(`Not enough ${label} players. Required ${needed}, found ${pool.length}.`);
+      throw new RuleError(`Not enough ${key}. Required ${needed}, found ${pool.length}.`);
     }
-    const domestic = pool.filter((player) => !player.isForeign).length;
-    let minimumForeign = Math.max(0, needed - domestic);
-    if (key === 'batsmen') {
-      const keepers = pool.filter(isWicketkeeper);
-      const wkNeeded = teams * MIN_WICKETKEEPERS;
-      if (keepers.length < wkNeeded) {
-        throw new RuleError(`Not enough wicketkeepers. Required ${wkNeeded}, found ${keepers.length}.`);
-      }
-      const domesticKeepers = keepers.filter((player) => !player.isForeign).length;
-      minimumForeign = Math.max(minimumForeign, wkNeeded - domesticKeepers);
-    }
-    return { key, pool, needed, minimumForeign };
-  });
-
-  const requiredForeign = roles.reduce((total, role) => total + role.minimumForeign, 0);
+    const overseasKeepers = key === 'batsmen' ? keeperSlots - domesticCount(keepers) : 0;
+    requiredForeign += Math.max(0, needed - domesticCount(pool), overseasKeepers);
+  }
   if (requiredForeign > teams * maxForeignPlayers) {
     throw new RuleError(
       `Not enough domestic players for these roles. Set Max Foreign to at least ${Math.ceil(requiredForeign / teams)} or reduce team count or squad size.`
     );
   }
 
-  const pool = allPlayers;
   return {
-    requiredPlayers: pool.length,
-    pool,
-    grouped: groupPlayersByCategory(pool),
-    roleAvailability: Object.fromEntries(roles.map((role) => [role.key, role.pool.length])),
+    requiredPlayers: teams * playersPerTeam,
+    pool: players,
+    grouped,
+    roleAvailability: {
+      batsmen: supply.batsmen.length,
+      bowlers: supply.bowlers.length,
+      allRounders: supply.allRounders.length,
+      wicketkeepers: keepers.length,
+    },
   };
 };
-
-const getRoleKey = (role = '') => {
-  const normalized = normalizeRoleLabel(role);
-  if (normalized === 'batsman') return 'batsmen';
-  if (normalized === 'bowler') return 'bowlers';
-  if (normalized === 'all-rounder') return 'allRounders';
-  return null;
-};
-
-const updateTeamMetrics = (team, roleRules = {}) => {
-  const counters = {
-    batsmenCount: 0,
-    bowlersCount: 0,
-    allRoundersCount: 0,
-    foreignCount: 0,
-    wicketkeepersCount: 0,
-  };
-
-  (team.players ?? []).forEach((player) => {
-    if (player.isForeign) counters.foreignCount += 1;
-    if (isWicketkeeper(player)) counters.wicketkeepersCount += 1;
-    const role = getRoleKey(player.role);
-    if (role) {
-      counters[`${role}Count`] += 1;
-    }
-  });
-
-  // The first keeper has its own slot; extra keepers count as batsmen.
-  counters.batsmenCount -= Math.min(counters.wicketkeepersCount, MIN_WICKETKEEPERS);
-
-  team.batsmenCount = counters.batsmenCount;
-  team.bowlersCount = counters.bowlersCount;
-  team.allRoundersCount = counters.allRoundersCount;
-  team.foreignCount = counters.foreignCount;
-  team.wicketkeepersCount = counters.wicketkeepersCount;
-  team.totalPoints = (team.players ?? []).reduce((sum, player) => sum + (player.points ?? 0), 0);
-  team.isEliminated =
-    team.isEliminated ||
-    counters.batsmenCount > (roleRules.batsmen ?? Number.MAX_SAFE_INTEGER) ||
-    counters.bowlersCount > (roleRules.bowlers ?? Number.MAX_SAFE_INTEGER) ||
-    counters.allRoundersCount > (roleRules.allRounders ?? Number.MAX_SAFE_INTEGER);
-
-  return team;
-};
-
-const updateAllTeamMetrics = (server) => {
-  const roleRules = server.auctionRules?.roleRules ?? server.auctionSettings?.roleRules ?? {};
-  server.teams.forEach((team) => updateTeamMetrics(team, roleRules));
-  return server;
-};
-
-const buildLeaderboard = (teams = []) =>
-  [...teams]
-    .sort((left, right) => {
-      if (Boolean(left.isEliminated) !== Boolean(right.isEliminated)) {
-        return left.isEliminated ? 1 : -1;
-      }
-      const pointDiff = (right.totalPoints ?? 0) - (left.totalPoints ?? 0);
-      if (pointDiff !== 0) return pointDiff;
-      const countDiff = (right.players?.length ?? 0) - (left.players?.length ?? 0);
-      if (countDiff !== 0) return countDiff;
-      return (left.name ?? '').localeCompare(right.name ?? '');
-    })
-    .map((team, index) => ({
-      ...team,
-      rank: index + 1,
-    }));
-
-export const getLeaderboard = (server) => buildLeaderboard(publicServer(server).teams ?? []);
 
 const findTeamById = (server, teamId) =>
   server.teams.find((team) => (team.id || team._id?.toString()) === teamId);
@@ -310,7 +166,6 @@ const buildResolution = ({ player, winner, amount, status }) => ({
 });
 
 // These limits apply both when a bid arrives and when a sale is committed.
-// Role overages keep the existing elimination rule after a purchase.
 const purchaseError = (server, team, player, priceLakhs) => {
   const rules = server.auctionRules ?? server.auctionSettings;
   if (team.isEliminated) return 'Eliminated teams can only spectate';
@@ -318,39 +173,44 @@ const purchaseError = (server, team, player, priceLakhs) => {
   if (player.isForeign && team.foreignCount >= (rules.maxForeignPlayers ?? rules.maxForeign)) {
     return 'Your team has reached its foreign player limit';
   }
-  // Keep one slot open until the team has its required wicketkeeper.
-  const keepers = team.players.filter(isWicketkeeper).length;
-  const slotsAfter = (rules.playersPerTeam ?? rules.maxPlayers) - team.players.length - 1;
-  if (!isWicketkeeper(player) && keepers < MIN_WICKETKEEPERS && slotsAfter < MIN_WICKETKEEPERS - keepers) {
-    return 'Your squad needs at least 1 wicketkeeper';
+  const role = roleKey(player);
+  const limit = rules.roleRules?.[role];
+  const fillsKeeperSlot = isWicketkeeper(player) && !team.wicketkeepersCount;
+  if (!role || (!fillsKeeperSlot && team[`${role}Count`] >= limit)) {
+    return 'Your squad has reached its limit for this role';
+  }
+  // The last squad slot is kept for the required wicketkeeper.
+  if (!team.wicketkeepersCount && !isWicketkeeper(player)
+    && team.players.length + 1 >= (rules.playersPerTeam ?? rules.maxPlayers)) {
+    return 'Reserve a slot for your required wicketkeeper';
   }
   if (!(toLakhs(team.budget) >= priceLakhs)) return 'Insufficient budget';
   return null;
 };
 
-const canContinue = (server) => {
-  const roles = server.auctionRules?.roleRules ?? server.auctionSettings?.roleRules;
-  // The host chooses a new base price each round, even for previously unsold players.
+const canContinue = async (server) => {
+  const players = await roomPlayers(server);
   const minimumPrice = MIN_BASE_LAKHS + MIN_RAISE_LAKHS;
-  return server.teams.some((team) => server.playerPool.some((player) => {
-    if (player.status !== 'available' || purchaseError(server, team, player, minimumPrice)) return false;
-    const role = getRoleKey(player.role);
-    const fillsKeeperSlot = isWicketkeeper(player)
-      && team.players.filter(isWicketkeeper).length < MIN_WICKETKEEPERS;
-    return !roles || fillsKeeperSlot || team[`${role}Count`] < roles[role];
-  }));
+  return server.teams.some((team) => players.some((player) =>
+    player.status === 'available' && !purchaseError(server, team, player, minimumPrice)
+  ));
 };
 
-const finalizeAuctionRound = (server, resolution) => {
-  const finished = !canContinue(server);
-  if (finished) server.status = 'finished';
+const closeSales = (server) => {
+  // The final purchase must still be positionable before the host locks the XI.
+  server.status = server.teams.length && server.auctionSettings.rankingMode === 'lineup'
+    ? 'lineup' : 'finished';
+  server.currentAuction = buildEmptyAuctionState();
+};
 
-  server.currentAuction = {
-    ...buildEmptyAuctionState(),
-    auctionStatus: finished ? 'idle' : 'ended',
-  };
+const finalizeAuctionRound = async (server, resolution) => {
+  if (await canContinue(server)) {
+    server.currentAuction = { ...buildEmptyAuctionState(), auctionStatus: 'ended' };
+  } else {
+    closeSales(server);
+  }
 
-  const leaderboard = getLeaderboard(server);
+  const leaderboard = publicServer(server).teams;
   return {
     server,
     resolution,
@@ -365,11 +225,17 @@ export const createServer = async (req, res, next) => {
     if (!auctionSettings || typeof auctionSettings !== 'object' || Array.isArray(auctionSettings)) {
       return res.status(400).json({ message: 'Missing auction settings' });
     }
-    const { serverPassword = '', serverName = '' } = auctionSettings;
+    const {
+      serverPassword = '', serverName = '', noTeamLimit = false, rankingMode = 'points',
+    } = auctionSettings;
+    if (typeof noTeamLimit !== 'boolean') throw new RuleError('Choose a valid team limit');
+    if (!['points', 'lineup'].includes(rankingMode)) throw new RuleError('Choose a valid ranking mode');
     if (typeof serverPassword !== 'string' || serverPassword.length > 256) {
       throw new RuleError('Use a room password of at most 256 characters');
     }
-    if (typeof serverName !== 'string') throw new RuleError('Enter a valid server name');
+    if (typeof serverName !== 'string' || serverName.trim().length > 52) {
+      throw new RuleError('Enter a room name of at most 52 characters');
+    }
     const budget = toLakhs(auctionSettings.budget ?? auctionSettings.totalBudget ?? 100);
     if (!(budget >= MIN_BASE_LAKHS + MIN_RAISE_LAKHS)) {
       throw new RuleError('Enter a budget of at least 0.11 Cr with at most two decimal places');
@@ -379,19 +245,21 @@ export const createServer = async (req, res, next) => {
       ...auctionSettings,
       ...(req.body.auctionRules ?? {}),
     });
-    // 0 teams means the host chose "no team limit".
-    const noTeamLimit = auctionSettings.noTeamLimit === true;
-    if (noTeamLimit) normalizedRules.teams = 0;
 
-    // Without a limit the team count is unknown, so check that one squad is possible.
-    const poolSummary = await buildAuctionPool(
-      noTeamLimit ? { ...normalizedRules, teams: 1 } : normalizedRules
-    );
+    if (rankingMode === 'lineup' && normalizedRules.playersPerTeam < LINEUP_SIZE) {
+      throw new RuleError('Lineup ranking requires at least 11 players per team');
+    }
+    // Zero is the persisted no-limit marker. Check whether at least one squad
+    // is feasible, since the final number of entrants is unknown.
+    if (noTeamLimit) normalizedRules.teams = 0;
+    await buildAuctionPool(noTeamLimit ? { ...normalizedRules, teams: 1 } : normalizedRules);
     const autoTimerEnabled = isAutoTimerEnabled(auctionSettings);
     if (typeof autoTimerEnabled !== 'boolean') throw new RuleError('Choose a valid timer setting');
 
     const normalizedSettings = {
-      serverName,
+      serverName: serverName.trim(),
+      noTeamLimit,
+      rankingMode,
       serverPassword: await hashRoomPassword(serverPassword),
       publicServer: auctionSettings.publicServer === true,
       teamCount: normalizedRules.teams,
@@ -414,9 +282,6 @@ export const createServer = async (req, res, next) => {
       auctionSettings: normalizedSettings,
       auctionRules: normalizedRules,
       teams: [],
-      playerPool: poolSummary.pool,
-      auctionPool: poolSummary.pool,
-      soldPlayers: [],
       status: 'waiting',
       currentAuction: buildEmptyAuctionState(),
     });
@@ -438,6 +303,12 @@ export const joinServer = async (req, res, next) => {
       ![ownerName, teamName, color].every((value) => typeof value === 'string' && value.trim())
     ) {
       return res.status(400).json({ message: 'Missing required fields' });
+    }
+    if (ownerName.trim().length > 36 || teamName.trim().length > 36) {
+      return res.status(400).json({ message: 'Use up to 36 characters per name.' });
+    }
+    if (!/^#[0-9a-f]{6}$/i.test(color.trim())) {
+      return res.status(400).json({ message: 'Choose a valid team colour.' });
     }
 
     const server = await ServerModel.findOne({ serverId });
@@ -505,8 +376,14 @@ export const joinServer = async (req, res, next) => {
   }
 };
 
-export const getServerState = (_req, res) =>
-  res.status(200).json(publicServer(updateAllTeamMetrics(res.locals.room)));
+export const getServerState = async (_req, res, next) => {
+  try {
+    const server = res.locals.room;
+    return res.status(200).json({ ...publicServer(server), playerPool: await roomPlayers(server) });
+  } catch (error) {
+    return next(error);
+  }
+};
 
 const activePlayer = (server, playerId) => {
   if (!server.currentAuction?.currentPlayer) {
@@ -542,6 +419,9 @@ const validateBid = (server, teamId, playerId, amountLakhs) => {
   if (amountLakhs < minBid) {
     throw new RuleError('Bid must be at least 10 lakhs higher than the current bid');
   }
+  if (server.currentAuction.highestBidder?.id === team.id) {
+    throw new RuleError('Your team is already the highest bidder');
+  }
   const error = purchaseError(server, team, player, amountLakhs);
   if (error) throw new RuleError(error);
   return team;
@@ -554,9 +434,11 @@ export const applyBid = async ({ serverId, teamId, playerId, amount }) => {
   }
 
   const amountLakhs = toLakhs(amount);
+  updateAllTeamMetrics(server);
   const bidder = validateBid(server, teamId, playerId, amountLakhs);
   server.currentAuction.currentBid = amountLakhs / 100;
-  server.currentAuction.highestBidder = bidder;
+  const { id, name, owner, color, budget } = bidder;
+  server.currentAuction.highestBidder = { id, name, owner, color, budget };
   Object.assign(server.currentAuction, roundTimer(isAutoTimerEnabled(server.auctionSettings)));
   server.currentAuction.auctionStatus = 'running';
   server.currentAuction.bidHistory.unshift({
@@ -571,7 +453,7 @@ export const applyBid = async ({ serverId, teamId, playerId, amount }) => {
   return server;
 };
 
-export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold' }) => {
+export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold', expectedBidId }) => {
   const server = await ServerModel.findOne({ serverId });
   if (!server) {
     throw new RuleError('Server not found');
@@ -581,6 +463,11 @@ export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold
   updateAllTeamMetrics(server);
 
   const winningBidder = server.currentAuction.highestBidder;
+  // The leading team or price may have changed since the host pressed Sell.
+  if (outcome === 'sold' && expectedBidId !== undefined &&
+      expectedBidId !== server.currentAuction.bidHistory[0]?.id) {
+    throw new RuleError('The leading bid changed. Check the new price and team before selling.');
+  }
   if (outcome === 'sold' || (outcome === 'auto' && winningBidder)) {
     if (!winningBidder) {
       throw new RuleError('No highest bidder to sell this player to');
@@ -612,11 +499,6 @@ export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold
     winner.budget = (toLakhs(winner.budget) - priceLakhs) / 100;
     updateTeamMetrics(winner, server.auctionRules?.roleRules ?? server.auctionSettings?.roleRules);
 
-    server.playerPool = server.playerPool.map((player) =>
-      player.id === currentPlayer.id ? soldPlayer : player
-    );
-    server.soldPlayers.push(soldPlayer);
-
     const resolution = buildResolution({
       player: soldPlayer,
       winner,
@@ -624,31 +506,20 @@ export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold
       status: 'sold',
     });
 
-    const result = finalizeAuctionRound(server, resolution);
+    const result = await finalizeAuctionRound(server, resolution);
     await server.save();
     return result;
   }
 
-  const resetPlayer = {
-    ...(currentPlayer.toObject?.() ?? currentPlayer),
-    status: 'available',
-    soldPrice: null,
-    currentTeam: undefined,
-    soldTo: null,
-  };
-
-  server.playerPool = server.playerPool.map((player) =>
-    player.id === currentPlayer.id ? resetPlayer : player
-  );
-
+  if (winningBidder) throw new RuleError('This player has a winning bid. Use Sell to complete the sale.');
   const resolution = buildResolution({
-    player: { ...resetPlayer, status: 'unsold' },
+    player: { ...(currentPlayer.toObject?.() ?? currentPlayer), status: 'unsold' },
     winner: null,
     amount: null,
     status: 'unsold',
   });
 
-  const result = finalizeAuctionRound(server, resolution);
+  const result = await finalizeAuctionRound(server, resolution);
   await server.save();
   return result;
 };
@@ -666,48 +537,76 @@ export const finishAuction = async (serverId) => {
     throw new RuleError('Resolve the active player before finishing the auction');
   }
   updateAllTeamMetrics(server);
-  server.status = 'finished';
-  server.currentAuction = buildEmptyAuctionState();
+  closeSales(server);
   await server.save();
   return server;
 };
 
-// Host-only. The removed team's players go back into the pool and its session is revoked.
+export const setLineup = async ({ serverId, teamId, lineup, previous }) => {
+  const server = await ServerModel.findOne({ serverId });
+  if (!server) throw new RuleError('Server not found');
+  if (server.status !== 'live' && server.status !== 'lineup') {
+    throw new RuleError('Lineups can only be edited during bidding or lineup review');
+  }
+  const team = findTeamById(server, teamId);
+  if (!team) throw new RuleError('Team not found');
+  updateTeamMetrics(team, server.auctionRules?.roleRules ?? server.auctionSettings.roleRules);
+  if (previous !== undefined && (!Array.isArray(previous) || previous.length !== LINEUP_SIZE ||
+      team.lineup.some((id, index) => previous[index] !== id))) {
+    throw new RuleError('Your XI changed before this move was saved. Check the current order and try again.');
+  }
+  const error = lineupError(team.players, lineup);
+  if (error) throw new RuleError(error);
+  team.lineup = lineup;
+  updateTeamMetrics(team, server.auctionRules?.roleRules ?? server.auctionSettings.roleRules);
+  await server.save();
+  return server;
+};
+
+export const finalizeLineups = async (serverId) => {
+  const server = await ServerModel.findOne({ serverId });
+  if (!server) throw new RuleError('Server not found');
+  if (server.status !== 'lineup') throw new RuleError('Lineup review is not active');
+  updateAllTeamMetrics(server);
+  server.status = 'finished';
+  await server.save();
+  return server;
+};
+
 export const removeTeam = async (serverId, teamId) => {
   const server = await ServerModel.findOne({ serverId });
   if (!server) throw new RuleError('Server not found');
-  if (server.status === 'finished') throw new RuleError('Auction has ended');
+  if (server.status !== 'waiting' && server.status !== 'live') {
+    throw new RuleError('Teams cannot be removed after bidding ends');
+  }
   if (!findTeamById(server, teamId)) throw new RuleError('Team not found');
 
   server.teams = server.teams.filter((team) => team.id !== teamId);
   server.roomSessions = server.roomSessions.filter((session) => session.teamId !== teamId);
-  server.playerPool = server.playerPool.map((player) => player.soldTo?.id === teamId
-    ? {
-      ...(player.toObject?.() ?? player),
-      status: 'available',
-      soldPrice: null,
-      currentTeam: undefined,
-      soldTo: null,
-    }
-    : player);
-  server.soldPlayers = server.soldPlayers.filter((player) => player.soldTo?.id !== teamId);
-
-  const round = server.currentAuction;
-  if (round?.auctionStatus === 'running') {
-    round.bidHistory = round.bidHistory.filter((bid) => bid.teamId !== teamId);
-    // Reopen bidding from the base price if the removed team was winning.
-    if (round.highestBidder?.id === teamId) {
-      round.highestBidder = null;
-      round.currentBid = round.basePrice;
-      round.bidHistory = [];
-      Object.assign(round, roundTimer(isAutoTimerEnabled(server.auctionSettings)));
+  // Current rooms infer availability directly from squads. Older rooms also
+  // recorded sales on the embedded pool and in a separate sales list.
+  for (const player of server.playerPool ?? []) {
+    if (player.soldTo?.id === teamId) {
+      Object.assign(player, { status: 'available', soldPrice: null, currentTeam: undefined, soldTo: null });
     }
   }
+  if (server.soldPlayers) {
+    server.soldPlayers = server.soldPlayers.filter((player) => player.soldTo?.id !== teamId);
+  }
 
+  const round = server.currentAuction;
   const running = round?.auctionStatus === 'running';
-  if (server.status === 'live' && (!server.teams.length || (!running && !canContinue(server)))) {
-    server.status = 'finished';
-    server.currentAuction = buildEmptyAuctionState();
+  if (running && round.highestBidder?.id === teamId) {
+    server.currentAuction = buildAuctionStateForPlayer(
+      round.currentPlayer, round.basePrice, isAutoTimerEnabled(server.auctionSettings)
+    );
+  } else if (running) {
+    round.bidHistory = round.bidHistory.filter((bid) => bid.teamId !== teamId);
+  }
+
+  updateAllTeamMetrics(server);
+  if (server.status === 'live' && (!server.teams.length || (!running && !await canContinue(server)))) {
+    closeSales(server);
   }
   await server.save();
   return server;
@@ -718,7 +617,7 @@ export const selectAuctionPlayer = async ({ serverId, playerId, basePrice }) => 
   if (!server) {
     throw new RuleError('Server not found');
   }
-  if (server.status === 'finished') {
+  if (server.status !== 'waiting' && server.status !== 'live') {
     throw new RuleError('Auction has ended');
   }
   if (server.currentAuction?.auctionStatus === 'running') {
@@ -726,11 +625,8 @@ export const selectAuctionPlayer = async ({ serverId, playerId, basePrice }) => 
   }
   if (!server.teams.length) throw new RuleError('Wait for a team to join before starting the auction');
 
-  const playerIndex = server.playerPool.findIndex((player) => player.id === playerId);
-  if (playerIndex === -1) {
-    throw new RuleError('Player not found');
-  }
-  const player = server.playerPool[playerIndex];
+  const player = (await roomPlayers(server)).find((entry) => entry.id === playerId);
+  if (!player) throw new RuleError('Player not found');
   if (player.status !== 'available') {
     throw new RuleError('Player already processed');
   }
@@ -751,14 +647,26 @@ export const selectAuctionPlayer = async ({ serverId, playerId, basePrice }) => 
   return { server, player };
 };
 
-export const getPlayersByCategory = (req, res) => {
-  const category = String(req.query.category ?? '').toLowerCase();
-  const players = res.locals.room.playerPool.filter((player) =>
-    (!category || player.category.toLowerCase() === category) &&
-    (req.query.status !== 'available' || player.status === 'available')
-  );
-  players.sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
-  return res.status(200).json(players);
+export const getPlayersByRole = async (req, res, next) => {
+  try {
+    const requestedRole = String(req.query.role ?? '').trim().toLowerCase();
+    const role = requestedRole === 'wicketkeeper'
+      ? 'Wicketkeeper-Batsman'
+      : playerRoles.find((value) => value.toLowerCase() === requestedRole);
+    if (requestedRole && requestedRole !== 'all' && !role) {
+      return res.status(400).json({ message: 'Unknown player role' });
+    }
+    const status = req.query.status ?? 'all';
+    if (!['available', 'sold', 'all'].includes(status)) {
+      return res.status(400).json({ message: 'Unknown player status' });
+    }
+    const pool = await roomPlayers(res.locals.room);
+    return res.status(200).json(pool.filter((player) =>
+      (!role || player.role === role) && (status === 'all' || player.status === status)
+    ));
+  } catch (error) {
+    return next(error);
+  }
 };
 
 export const previewAuctionPlayerPool = async (req, res) => {

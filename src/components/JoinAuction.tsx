@@ -1,221 +1,137 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Shield, Zap, ArrowLeft, Palette, AlertCircle } from 'lucide-react';
-import { Button, Input, Card } from './shared';
-import type { Screen } from '../types/auction';
+import { useState, type FormEvent } from 'react';
+import { ArrowRight, Check } from 'lucide-react';
+import { Field, FormPage } from './shared';
 import { useAuctionStore } from '../store/auctionStore';
 import { lookupRoomApi, joinServerApi } from '../services/api';
-import { TeamColorPicker } from './TeamColorPicker';
 
-export const JoinAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) => {
-  const [step, setStep] = useState(1);
-  const [teamColor, setTeamColor] = useState('#0054FF');
-  const [teamName, setTeamName] = useState('');
-  const [ownerName, setOwnerName] = useState('');
-  const [serverCode, setServerCode] = useState('');
-  const [serverPassword, setServerPassword] = useState('');
+const colors = ['#2879ff', '#ff4659', '#ffb71b', '#925cff', '#29d4ae', '#fd79c6', '#bddf20', '#ee6c2c'];
+export function JoinAuction() {
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [taken, setTaken] = useState<string[] | null>(null);
+  const [color, setColor] = useState(colors[0]);
   const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const enterRoom = useAuctionStore((state) => state.enterRoom);
-  const [takenColors, setTakenColors] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
 
-  const handleJoinServer = () => {
-    if (!serverCode.trim()) {
-      setError('Enter a server code');
-      return;
-    }
-    (async () => {
-      try {
-        setIsLoading(true);
-        setError('');
-        const result = await lookupRoomApi(serverCode.trim().toUpperCase(), serverPassword);
-        setTakenColors(result.colors);
-        setStep(2);
-      } catch (apiError) {
-        setError(apiError instanceof Error ? apiError.message : 'Unable to find server');
-      } finally {
-        setIsLoading(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (loading) return;
+    const form = new FormData(e.currentTarget);
+    setLoading(true);
+    setError('');
+    try {
+      if (!taken) {
+        const room = await lookupRoomApi(code, password);
+        const used = room.colors.map((c) => c.toLowerCase());
+        const occupied = new Set(used);
+        // Also offer an unused default once the eight preset colours run out.
+        let next = colors.find((c) => !occupied.has(c));
+        for (let i = 0; !next && i < 0x1000000; i++) {
+          const candidate = '#' + ((0x508bab + 0x9e3779 * i) % 0x1000000).toString(16).padStart(6, '0');
+          if (!occupied.has(candidate)) next = candidate;
+        }
+        setTaken(used);
+        setColor(next ?? colors[0]);
+        return;
       }
-    })();
-  };
-
-  const handleCompleteJoin = () => {
-    if (!ownerName.trim() || !teamName.trim()) {
-      setError('Please enter both owner and team names');
-      return;
-    }
-
-    if (!/^#[0-9a-f]{6}$/i.test(teamColor)) {
-      setError('Select a valid team color.');
-      return;
-    }
-    if (takenColors.some((color) => color.toLowerCase() === teamColor.toLowerCase())) {
-      setError('Color already taken by another team');
-      return;
-    }
-
-    (async () => {
-      try {
-        setIsLoading(true);
-        setError('');
-        const server = await joinServerApi({
-          serverId: serverCode.trim().toUpperCase(),
-          ownerName: ownerName.trim(),
-          teamName: teamName.trim(),
-          color: teamColor,
-          serverPassword,
-        });
-        enterRoom(server, {
-          name: ownerName.trim(),
-          teamName: teamName.trim(),
-          color: teamColor,
+      const ownerName = String(form.get('owner')).trim(),
+        teamName = String(form.get('team')).trim();
+      if (!ownerName || !teamName) throw new Error('Enter both names.');
+      if (taken.includes(color)) throw new Error('This colour is already in use.');
+      const server = await joinServerApi({
+        serverId: code,
+        serverPassword: password,
+        ownerName,
+        teamName,
+        color,
+      });
+      useAuctionStore
+        .getState()
+        .enterRoom(server, {
           role: 'participant',
+          name: ownerName,
+          teamName,
+          color,
           teamId: server.teamId,
         });
-        onNavigate('lobby');
-      } catch (apiError) {
-        setError(apiError instanceof Error ? apiError.message : 'Unable to join server');
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  };
-
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to join.');
+    } finally {
+      setLoading(false);
+    }
+  }
   return (
-    <div className="min-h-screen py-20 px-4 flex flex-col items-center">
-      <motion.div 
-        initial={{ opacity: 0, x: -20 }}
-        animate={{ opacity: 1, x: 0 }}
-        className="w-full max-w-xl mb-8"
-      >
-        <button 
-          onClick={() => step === 1 ? onNavigate('home') : setStep(1)}
-          className="flex items-center gap-2 text-white/40 hover:text-white transition-colors uppercase text-xs font-bold tracking-widest"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {step === 1 ? 'Back to Home' : 'Back to Server Info'}
-        </button>
-      </motion.div>
-
-      <AnimatePresence mode="wait">
-        {step === 1 ? (
-          <motion.div
-            key="step1"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="w-full max-w-xl"
-          >
-            <div className="flex items-center gap-4 mb-8">
-              <div className="p-3 bg-gold/10 rounded-xl border border-gold/20">
-                <Zap className="w-8 h-8 text-gold" />
+    <FormPage
+      title={taken ? 'Your team' : 'Join auction'}
+      subtitle={taken ? 'Playing in room ' + code : 'Use the code shared by your auctioneer.'}
+      back={
+        taken
+          ? () => {
+              setTaken(null);
+              setError('');
+            }
+          : undefined
+      }
+    >
+      <form key={taken ? 'team' : 'code'} onChange={() => setError('')} onSubmit={submit}>
+        {taken ? (
+          <div className="fields">
+            <Field label="Your name" name="owner" required maxLength={36} placeholder="Team owner" />
+            <Field label="Team name" name="team" required maxLength={36} placeholder="Your franchise" />
+            <fieldset>
+              <legend>Team colour</legend>
+              <div className="palette">
+                {colors.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    style={{ background: c }}
+                    aria-label={'Select ' + c}
+                    aria-pressed={c === color}
+                    disabled={taken.includes(c)}
+                    onClick={() => {
+                      setColor(c);
+                      setError('');
+                    }}
+                  >
+                    {c === color && <Check size={18} />}
+                  </button>
+                ))}
               </div>
-              <div>
-                <h2 className="text-3xl font-bold">Join Auction</h2>
-                <p className="text-white/40 text-sm">Enter server credentials to enter</p>
-              </div>
-            </div>
-
-            <Card className="space-y-6">
-              <Input label="Server Code" placeholder="Enter server ID" icon={Zap} value={serverCode} onChange={setServerCode} />
-              <Input label="Server Password" placeholder="••••••••" type="password" icon={Shield} value={serverPassword} onChange={setServerPassword} />
-              
-              <Button 
-                variant="secondary" 
-                glow 
-                className="w-full py-6 text-lg"
-                onClick={handleJoinServer}
-                disabled={isLoading}
-              >
-                {isLoading ? 'Validating...' : 'Find Server'}
-              </Button>
-
-              {error && (
-                <div className="flex items-center gap-2 text-red-400 bg-red-400/10 p-4 rounded-xl border border-red-400/20">
-                  <AlertCircle className="w-5 h-5" />
-                  <p className="text-sm font-medium">{error}</p>
-                </div>
-              )}
-            </Card>
-          </motion.div>
+              <label className="custom-color">
+                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} /> Custom
+                colour <b>{color.toUpperCase()}</b>
+              </label>
+            </fieldset>
+          </div>
         ) : (
-          <motion.div
-            key="step2"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="w-full max-w-xl"
-          >
-            <div className="flex items-center gap-4 mb-8">
-              <div className="p-3 bg-neon-green/10 rounded-xl border border-neon-green/20">
-                <Palette className="w-8 h-8 text-neon-green" />
-              </div>
-              <div>
-                <h2 className="text-3xl font-bold">Setup Your Team</h2>
-                <p className="text-white/40 text-sm">Choose your identity for the auction</p>
-              </div>
-            </div>
-
-            <Card className="space-y-8">
-              <div className="space-y-2 w-full">
-                <label className="text-xs font-semibold uppercase tracking-widest text-white/40 ml-1">Owner Name</label>
-                <input 
-                  type="text"
-                  value={ownerName}
-                  onChange={(e) => {
-                    setOwnerName(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="e.g. Rahul Sharma"
-                  className="w-full bg-white/5 border border-white/10 rounded-xl py-4 px-4 focus:outline-none focus:border-neon-green/50 transition-colors placeholder:text-white/20"
-                />
-              </div>
-
-              <div className="space-y-2 w-full">
-                <label className="text-xs font-semibold uppercase tracking-widest text-white/40 ml-1">Team Name</label>
-                <input 
-                  type="text"
-                  value={teamName}
-                  onChange={(e) => {
-                    setTeamName(e.target.value);
-                    setError('');
-                  }}
-                  placeholder="e.g. Royal Challengers"
-                  className="w-full bg-white/5 border border-white/10 rounded-xl py-4 px-4 focus:outline-none focus:border-neon-green/50 transition-colors placeholder:text-white/20"
-                />
-              </div>
-
-              <div className="space-y-4">
-                <label className="text-xs font-semibold uppercase tracking-widest text-white/40 ml-1">Team Color</label>
-                <TeamColorPicker
-                  value={teamColor}
-                  onChange={(color) => {
-                    setTeamColor(color);
-                    setError('');
-                  }}
-                />
-              </div>
-
-              {error && (
-                <div className="flex items-center gap-2 text-red-400 bg-red-400/10 p-4 rounded-xl border border-red-400/20">
-                  <AlertCircle className="w-5 h-5" />
-                  <p className="text-sm font-medium">{error}</p>
-                </div>
-              )}
-
-              <Button 
-                variant="primary" 
-                glow 
-                className="w-full py-6 text-lg"
-                onClick={handleCompleteJoin}
-                disabled={isLoading}
-              >
-                {isLoading ? 'Joining...' : 'Enter Lobby'}
-              </Button>
-            </Card>
-          </motion.div>
+          <div className="fields">
+            <Field
+              label="Room code"
+              className="code"
+              required
+              autoComplete="off"
+              value={code}
+              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+              placeholder="ABC123"
+              maxLength={6}
+              minLength={6}
+            />
+            <Field
+              label="Password (if required)"
+              type="password"
+              autoComplete="off"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Room password"
+            />
+          </div>
         )}
-      </AnimatePresence>
-    </div>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary full" disabled={loading}>
+          {loading ? 'Connecting…' : taken ? 'Enter lobby' : 'Find room'} <ArrowRight />
+        </button>
+      </form>
+    </FormPage>
   );
-};
+}

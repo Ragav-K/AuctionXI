@@ -1,4 +1,4 @@
-import type { AuctionPoolValidation, RoomAdmission } from '../types/auction';
+import type { RoomAdmission } from '../types/auction';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
@@ -44,25 +44,3 @@ export const lookupRoomApi = (serverId: string, serverPassword: string) =>
     method: 'POST',
     body: { serverId, serverPassword },
   });
-
-interface AuctionRulePayload {
-  teams: number;
-  playersPerTeam: number;
-  maxForeignPlayers: number;
-  roleRules: {
-    batsmen: number;
-    bowlers: number;
-    allRounders: number;
-  };
-}
-
-export const validateAuctionRulesApi = (payload: AuctionRulePayload) => {
-  const params = new URLSearchParams();
-  params.set('teams', String(payload.teams));
-  params.set('playersPerTeam', String(payload.playersPerTeam));
-  params.set('maxForeignPlayers', String(payload.maxForeignPlayers));
-  params.set('batsmen', String(payload.roleRules.batsmen));
-  params.set('bowlers', String(payload.roleRules.bowlers));
-  params.set('allRounders', String(payload.roleRules.allRounders));
-  return request<AuctionPoolValidation>(`/api/auction/players?${params.toString()}`);
-};

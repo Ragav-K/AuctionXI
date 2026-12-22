@@ -1,6 +1,5 @@
-export type Screen = 'home' | 'create' | 'join' | 'lobby' | 'auction';
-
 export interface Team {
+  rank?: number;
   id: string;
   name: string;
   owner: string;
@@ -14,24 +13,46 @@ export interface Team {
   foreignCount?: number;
   wicketkeepersCount?: number;
   totalPoints?: number;
+  lineup?: (string | null)[];
+  lineupPoints?: number;
   isEliminated?: boolean;
 }
 
 export type PlayerRole = 'Batsman' | 'Bowler' | 'All-rounder' | 'Wicketkeeper-Batsman';
-export type PlayerCategory = 'Platinum' | 'Gold' | 'Silver' | 'Bronze';
+export interface PeakMatch {
+  matchId: string;
+  year: number;
+  date: string;
+  team: string;
+  opponent: string;
+  runs: number;
+  balls: number;
+  wickets: number;
+  ballsBowled: number;
+  runsConceded: number;
+  catches: number;
+  stumpings: number;
+  runOuts: number;
+  playerOfMatch: boolean;
+}
 export type AuctionStatus = 'idle' | 'running' | 'ended';
 
 export interface Player {
-  id?: string;
+  id: string;
   name: string;
   role: PlayerRole;
   isForeign: boolean;
-  category: PlayerCategory;
+  country?: string;
+  peak?: PeakMatch;
+  fit?: number[];
   basePrice: number;
   currentTeam?: string;
   points?: number;
   stats: {
+    firstYear?: number;
+    lastYear?: number;
     matches: number;
+    battingInnings?: number;
     runs?: number;
     wickets?: number;
     strikeRate: number;
@@ -63,6 +84,8 @@ export interface AuctionRules {
 }
 
 export interface AuctionSettings {
+  noTeamLimit?: boolean;
+  rankingMode?: 'points' | 'lineup';
   serverName: string;
   totalBudget: number;
   maxTeams: number;
@@ -76,7 +99,6 @@ export interface AuctionSettings {
   autoTimer?: boolean;
   publicServer: boolean;
   teamCount?: number;
-  noTeamLimit?: boolean;
   budget?: number;
 }
 
@@ -105,32 +127,13 @@ export interface CurrentAuction {
   auctionStatus: AuctionStatus;
 }
 
-export interface AuctionPoolGrouping {
-  Platinum: Player[];
-  Gold: Player[];
-  Silver: Player[];
-  Bronze: Player[];
-}
-
-export interface AuctionPoolValidation {
-  requiredPlayers: number;
-  grouped: AuctionPoolGrouping;
-  totals: {
-    requested: number;
-    available: number;
-    buffer: number;
-  };
-  roleAvailability: Record<string, number>;
-}
-
 export interface ServerState {
   serverId: string;
-  status: 'waiting' | 'live' | 'finished';
+  status: 'waiting' | 'live' | 'lineup' | 'finished';
   auctionSettings: AuctionSettings;
   auctionRules?: AuctionRules;
   teams: Team[];
-  playerPool: Player[];
-  auctionPool?: Player[];
+  playerPool?: Player[];
   soldPlayers?: Player[];
   currentAuction: CurrentAuction;
 }

@@ -3,10 +3,11 @@ import {
   createServer,
   joinServer,
   getServerState,
-  getPlayersByCategory,
+  getPlayersByRole,
 } from '../controllers/serverController.js';
 import { ServerModel } from '../models/Server.js';
 import { authenticateRoom, verifyRoomPassword } from '../services/roomAuth.js';
+import { inRoom } from '../services/roomQueue.js';
 
 const router = Router();
 
@@ -51,8 +52,10 @@ router.post('/lookup', async (req, res, next) => {
 });
 
 router.post('/create', createServer);
-router.post('/join', joinServer);
-router.get('/:serverId/players', requireSession, getPlayersByCategory);
+router.post('/join', (req, res, next) =>
+  inRoom(req.body?.serverId, () => joinServer(req, res, next)).catch(next)
+);
+router.get('/:serverId/players', requireSession, getPlayersByRole);
 router.get('/:serverId', requireSession, getServerState);
 
 export default router;

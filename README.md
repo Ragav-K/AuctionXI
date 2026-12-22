@@ -1,93 +1,63 @@
 # AuctionXI
 
-A multiplayer cricket auction platform. Create or join an auction room, bid in real time on IPL players, and build your dream XI.
+A live IPL auction for friends, built with React, TypeScript, Vite, Express, MongoDB and Socket.IO. The host chooses players and controls sales. Each owner bids from their own phone or browser tab and can set a playing XI during the auction.
 
-## Features
+## Run locally
 
-- **Auction rooms:** an auctioneer creates a room and players join with a code
-- **Real-time bidding:** live bids, countdowns and results over Socket.IO
-- **Squad building:** track your purchased players on your own squad card
-- **Leaderboard:** compare teams as the auction progresses
-- **Team customisation:** pick your team colour
-- **Player dataset:** built-in IPL players dataset (`server/data/players.json`)
+Use Node.js 22 and a MongoDB database. Install both packages from the repository root.
 
-## Tech Stack
-
-| Layer | Technology |
-|-------|------------|
-| Frontend | React, TypeScript, Vite |
-| State | Zustand (`src/store`) |
-| Backend | Node.js, Express |
-| Real-time | Socket.IO |
-| Database | MongoDB (Mongoose) |
-| Hosting | Vercel (frontend) |
-
-## Project Structure
-
-```
-AuctionXI/
-├── src/        # React frontend (components, store, hooks, services)
-├── server/     # Express + Socket.IO backend (routes, controllers, models, sockets)
+```sh
+npm ci
+npm --prefix server ci
 ```
 
-## Getting Started
+Put the database connection and backend port in `server/.env`.
 
-### Prerequisites
-- Node.js 22 (tested with 22.17)
-- A MongoDB database (local or Atlas)
+```dotenv
+MONGO_URI=your_mongodb_connection_string
+PORT=4000
+```
 
-### Setup
+In two terminals run `npm --prefix server run dev` and `npm run dev`. Open [AuctionXI](http://localhost:3000). The client defaults to `http://localhost:4000`. Override `VITE_API_URL` and `VITE_SOCKET_URL` in the root `.env` for a different backend. When testing from a phone, use addresses reachable from that phone. Keep credentials out of the client and version control.
 
-1. Install dependencies:
-   ```bash
-   npm install
-   cd server && npm install
-   ```
-2. Put the database connection and backend port in `server/.env`. Put the two Vite URLs in the project root `.env` if you need to override the defaults.
-   ```
-   # server/.env
-   MONGO_URI=your_mongodb_connection_string
-   PORT=4000
+## Host an auction
 
-   # .env
-   VITE_API_URL=http://localhost:4000
-   VITE_SOCKET_URL=http://localhost:4000
-   ```
-3. Start the backend:
-   ```bash
-   cd server
-   npm run dev
-   ```
-4. In a second terminal, start the frontend:
-   ```bash
-   npm run dev
-   ```
-   The app runs at `http://localhost:3000`.
+1. Choose a team limit or enable **No team limit**. Teams can join until the first round. The catalogue is finite even in unlimited rooms, so enough competing teams can exhaust a role before everyone fills their squad.
+2. Set the purse, squad size, overseas limit and role counts. The first wicketkeeper occupies a dedicated slot. Extra keepers count as batsmen. Set the ranking mode before starting.
+3. Send owners the six-character room code and any optional password. Joining requires a unique team name and colour. The host can remove a team in the lobby or standings by confirming twice. This revokes the team's sessions and releases all its players. Removing the leading bidder resets that round to its base price.
+4. Search **Players**, choose any role and select a profile. Prices use crores, with precision to one lakh. The minimum base is ₹0.01 Cr. The minimum raise is ₹0.10 Cr. The server checks budget, role and overseas limits.
+5. Timed rounds close 30 seconds after the last bid. Hosts can close early or choose manual rounds at setup. Players with no bids remain available. Between rounds, the host can finish sales. They also close when no team can make a legal purchase.
 
-### Checks and build
+## Play and rank
 
-```bash
+**My squad** lets an owner move a purchase into any of 11 slots. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A live bid button stays accessible while editing. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves. It saves the resulting order and the owner can keep editing until rankings lock.
+
+- **Total points** adds each purchased player's AI Peak. This is the default.
+- **AI Playing XI** requires squads of at least 11. Each starter earns `peak × (0.5 + 0.5 × fit / 100)`. Empty positions and reserves earn zero. The server sums before rounding to two decimals. After sales close, owners get a final opportunity to rearrange their XI until the host selects **Lock rankings**.
+
+Teams with the same score in the selected mode share a rank. All eligible teams tied for first are joint winners. If two teams share first, the next team places third. The final standings show every rank, total points and each squad. XI rooms also show the position-adjusted score.
+
+## Data and photos
+
+[The player pool](server/data/players.json) includes 809 players in 1,243 [Cricsheet IPL matches](https://cricsheet.org/downloads/) from 2008 through 31 May 2026. Players with no IPL appearance are excluded. This project contains modified Cricsheet data under [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/).
+
+The offline model learns from Player of the Match awards, evaluates each individual performance and ranks players by their strongest match. Batting-order fit learns from historical positions and role distributions. For players who never batted it uses their role. No AI service or API key is needed. See [training, validation and refresh steps](server/data/SOURCES.md) and [profile sources and photo updates](scripts/PLAYER_METADATA.md). The site uses initials if a portrait is missing or fails to load. Third-party photo rights remain with the respective owners.
+
+To replace a player image locally, [add a portrait file](src/portraits/README.md) and rebuild the frontend. There is no need to retrain the model.
+
+## Room access and deployment
+
+The room lookup endpoint returns only occupied colours after password verification. Creating or joining issues a private token scoped to a room and role. That tab can reconnect after a refresh. Exit offers a return link until the tab closes or the user enters another room. Use fresh rooms for the new catalogue. Older authenticated rooms preserve their original player IDs and pool.
+
+Deploy the client and server together. The live event queue and timers are local to the backend process. Run a single server instance unless you add distributed coordination. The server sends the catalogue on room entry and then broadcasts auction and squad changes.
+
+## Checks
+
+```sh
 npm run lint
+npm test
 npm --prefix server test
 npm run build
 ```
 
-The tests use real Mongoose schemas with in-memory storage. No database credentials are needed to run them.
-
-## Running an auction
-
-- Create a fresh room after updating. Rooms from before authenticated sessions have no verifiable host identity. The new server rejects attempts to join those rooms.
-- Keep the host tab open. The tab stores its own session token and can reconnect after a refresh. Exit disconnects the room and offers a return link until another room is entered or the tab closes.
-- A wicketkeeper-batsman uses a batsman slot. Exceeding a role limit eliminates the team. Full squads and teams at their overseas cap cannot buy another player or overseas player respectively.
-- Amounts are in crores, in steps of one lakh. The minimum base price is 0.01 Cr. Bids must raise the price by at least 0.10 Cr.
-- A timed round runs for 30 seconds after the last bid, even if everyone disconnects. Unsold players can be offered again. The auction ends when no team can make another valid purchase. The host can also finish between rounds from the player setup screen.
-
-## Room access
-
-The client checks the room password through `POST /api/server/lookup`, which returns only taken colours. Create and join each issue a private token. Room reads require that room's bearer token. Live actions use Socket.IO after a token-authenticated join. The old HTTP start and bid endpoints have been removed. Update the client and server together.
-
-## Roster notes
-
-Each player has an `isForeign` flag. Use the [IPL auction country list](https://www.iplt20.com/cms/files/jot2qw8s50z1/6E2lO7kLr5D84oVOWK5ObY/528abc7f4c308e5454e22988a2081107/IPL_2025_Auction_List_Nov_19.pdf) as a reference when reviewing the data. Five names could not be independently matched. Their flags follow their placement in the supplied dataset. Dinesh Balan is treated as domestic. Rassie van der Dussen Jr, Azam Khan Jr, Yankuba Sutherland and Matthew Jansen are treated as overseas.
-
-> Never commit `.env` files or database credentials.
+Tests use in-memory room storage and real Mongoose schemas. The [optional data build](server/data/SOURCES.md) has separate Python tests. The application runs directly from the generated JSON.

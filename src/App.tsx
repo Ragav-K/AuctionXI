@@ -1,40 +1,50 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuctionSocket } from './hooks/useAuctionSocket';
-import { LegacyFlow } from './components/LegacyFlow';
+import { Home, Rules } from './components/Home';
+import { PublicPlayers } from './components/PlayerPool';
+import { CreateAuction } from './components/CreateAuction';
+import { JoinAuction } from './components/JoinAuction';
 import { AuctionRoom } from './components/AuctionRoom';
-import { AuctioneerSetupPage } from './components/AuctioneerSetupPage';
 import { warmupServer } from './services/api';
 import { useAuctionStore } from './store/auctionStore';
 
+function Pages() {
+  const user = useAuctionStore((state) => state.user);
+  const location = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+  if (user)
+    return (
+      <Routes>
+        <Route path="/auction/:tab" element={<AuctionRoom />} />
+        <Route path="/auctioneer/setup" element={<Navigate to="/auction/players" replace />} />
+        <Route path="*" element={<Navigate to="/auction/live" replace />} />
+      </Routes>
+    );
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/create" element={<CreateAuction />} />
+      <Route path="/join" element={<JoinAuction />} />
+      <Route path="/players" element={<PublicPlayers />} />
+      <Route path="/rules" element={<Rules />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
 export default function App() {
   useAuctionSocket();
-  const user = useAuctionStore((state) => state.user);
-
-  React.useEffect(() => {
+  useEffect(() => {
     warmupServer();
-    const intervalId = window.setInterval(() => {
-      warmupServer();
-    }, 5 * 60 * 1000);
-
-    return () => window.clearInterval(intervalId);
+    const id = window.setInterval(warmupServer, 300000);
+    return () => window.clearInterval(id);
   }, []);
-
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<LegacyFlow />} />
-        <Route path="/auctioneer/setup" element={
-          user?.role === 'host' ? <AuctioneerSetupPage /> : <Navigate to="/" replace />
-        } />
-        <Route path="/auction/live" element={user ? <AuctionRoom /> : <Navigate to="/" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Pages />
     </BrowserRouter>
   );
 }
