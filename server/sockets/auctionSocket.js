@@ -2,6 +2,7 @@ import {
   applyBid,
   finishAuction,
   getLeaderboard,
+  removeTeam,
   resolveCurrentPlayer,
   RuleError,
   selectAuctionPlayer,
@@ -110,7 +111,10 @@ export const initAuctionSocket = (io) => {
   io.on('connection', (socket) => {
     let membership = null;
     const leave = () => {
-      if (membership?.role) socket.leave(membership.serverId);
+      if (membership?.role) {
+        socket.leave(membership.serverId);
+        if (membership.teamId) socket.leave(`${membership.serverId}:${membership.teamId}`);
+      }
       membership = null;
     };
 
@@ -135,6 +139,8 @@ export const initAuctionSocket = (io) => {
           if (membership !== request) return;
           await socket.join(serverId);
           if (membership !== request) return socket.leave(serverId);
+          // A private channel lets the server tell one team it was removed.
+          if (teamId) await socket.join(`${serverId}:${teamId}`);
           request.role = role;
           request.teamId = teamId;
           broadcast(server);
@@ -211,6 +217,16 @@ export const initAuctionSocket = (io) => {
         publishResult(result);
       });
     }
+
+    onAction('removeTeam', 'host', async ({ serverId, teamId }) => {
+      if (typeof teamId !== 'string' || !teamId) throw new RuleError('Select a team first');
+      const server = await removeTeam(serverId, teamId);
+      const channel = `${serverId}:${teamId}`;
+      io.to(channel).emit('teamRemoved', { serverId });
+      io.in?.(channel).socketsLeave(serverId);
+      broadcast(server);
+      syncClock(server);
+    });
 
     onAction('finishAuction', 'host', async ({ serverId }) => {
       const server = await finishAuction(serverId);

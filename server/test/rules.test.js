@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyBid, createServer, finishAuction, previewAuctionPlayerPool, resolveCurrentPlayer,
+  applyBid, createServer, finishAuction, removeTeam, previewAuctionPlayerPool, resolveCurrentPlayer,
   selectAuctionPlayer, settleCurrentPlayer,
 } from '../controllers/serverController.js';
 import { ServerModel } from '../models/Server.js';
@@ -185,4 +185,31 @@ test('invalid team count, foreign limit or budget fails creation before saving',
     const result = await createServer({ body }, response, (error) => { throw error; });
     assert.equal(result.status, 400);
   }
+});
+
+test('removing a team returns its players and reopens a bid it was winning', async (t) => {
+  const { start, bid, sell, state } = room(t, { bowlers: 1, teams: ['red', 'blue', 'green'] });
+  await start('keeper');
+  await bid('red');
+  await sell();
+  await start('bowl');
+  await bid('red');
+  await removeTeam(serverId, 'red');
+  assert.deepEqual(state().teams.map((team) => team.id), ['blue', 'green']);
+  assert.equal(state().playerPool.find((p) => p.id === 'keeper').status, 'available');
+  assert.equal(state().soldPlayers.length, 0);
+  assert.equal(state().currentAuction.highestBidder, null);
+  assert.equal(state().currentAuction.currentBid, 1);
+  await assert.rejects(bid('red'), /Team not found/);
+  await bid('blue');
+});
+
+test('a room with no team limit accepts creation without a team count', async (t) => {
+  let saved;
+  t.mock.method(ServerModel.prototype, 'save', async function () { saved = this.toObject(); return this; });
+  const result = await createServer({ body: { auctionSettings: {
+    noTeamLimit: true, playersPerTeam: 2, roleRules: { batsmen: 1 },
+  } } }, response, (error) => { throw error; });
+  assert.equal(result.status, 201);
+  assert.equal(saved.auctionRules.teams, 0);
 });

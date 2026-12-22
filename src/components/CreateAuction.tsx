@@ -26,6 +26,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
   const [formValues, setFormValues] = useState<typeof defaultFormValues>(() => ({ ...defaultFormValues }));
   const [autoUnsoldTimer, setAutoUnsoldTimer] = useState(true);
   const [publicServer, setPublicServer] = useState(false);
+  const [noTeamLimit, setNoTeamLimit] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -37,7 +38,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
   };
 
   const handleSubmit = () => {
-    const teams = Number(formValues.teamCount) || 0;
+    const teams = noTeamLimit ? 0 : Number(formValues.teamCount) || 0;
     const playersPerTeam = Number(formValues.playersPerTeam) || 0;
     const maxForeignPlayers = Number(formValues.maxForeign);
     const budget = Number(formValues.totalBudget);
@@ -50,7 +51,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
     const totalRolePlayers = roleRules.batsmen + roleRules.bowlers + roleRules.allRounders
       + roleRules.wicketkeepers;
 
-    if (![teams, playersPerTeam].every((n) => Number.isInteger(n) && n > 0)) {
+    if (![noTeamLimit ? 1 : teams, playersPerTeam].every((n) => Number.isInteger(n) && n > 0)) {
       setError('Team count and players per team must be positive whole numbers.');
       return;
     }
@@ -74,6 +75,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
       totalBudget: budget,
       maxTeams: teams,
       teamCount: teams,
+      noTeamLimit,
       maxPlayers: playersPerTeam,
       playersPerTeam,
       maxForeign: maxForeignPlayers,
@@ -152,7 +154,11 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
             <Input label="Server Name" placeholder="e.g. IPL 2026 Mega Auction" icon={Zap} value={formValues.serverName} onChange={handleChange('serverName')} />
             <Input label="Server Password" placeholder="••••••••" type="password" icon={Shield} value={formValues.serverPassword} onChange={handleChange('serverPassword')} />
             <Input label="Total Budget (Cr)" placeholder="100" icon={DollarSign} value={formValues.totalBudget} onChange={handleChange('totalBudget')} />
-            <Input label="Number of Teams" placeholder="10" icon={Users} value={formValues.teamCount} onChange={handleChange('teamCount')} />
+            <Input label="Number of Teams" placeholder="10" icon={Users} value={noTeamLimit ? '' : formValues.teamCount} onChange={handleChange('teamCount')} disabled={noTeamLimit} />
+            <label className="flex items-center gap-2 text-sm text-white/70">
+              <input type="checkbox" checked={noTeamLimit} onChange={(event) => setNoTeamLimit(event.target.checked)} />
+              No team limit (any number of teams can join)
+            </label>
           </div>
 
           <div className="space-y-6">

@@ -379,8 +379,14 @@ export const createServer = async (req, res, next) => {
       ...auctionSettings,
       ...(req.body.auctionRules ?? {}),
     });
+    // 0 teams means the host chose "no team limit".
+    const noTeamLimit = auctionSettings.noTeamLimit === true;
+    if (noTeamLimit) normalizedRules.teams = 0;
 
-    const poolSummary = await buildAuctionPool(normalizedRules);
+    // Without a limit the team count is unknown, so check that one squad is possible.
+    const poolSummary = await buildAuctionPool(
+      noTeamLimit ? { ...normalizedRules, teams: 1 } : normalizedRules
+    );
     const autoTimerEnabled = isAutoTimerEnabled(auctionSettings);
     if (typeof autoTimerEnabled !== 'boolean') throw new RuleError('Choose a valid timer setting');
 
@@ -455,7 +461,7 @@ export const joinServer = async (req, res, next) => {
       server.auctionSettings.maxTeams ??
       8;
 
-    if (server.teams.length >= maxTeams) {
+    if (maxTeams > 0 && server.teams.length >= maxTeams) {
       return res.status(400).json({ message: 'Team limit reached' });
     }
 
@@ -662,6 +668,47 @@ export const finishAuction = async (serverId) => {
   updateAllTeamMetrics(server);
   server.status = 'finished';
   server.currentAuction = buildEmptyAuctionState();
+  await server.save();
+  return server;
+};
+
+// Host-only. The removed team's players go back into the pool and its session is revoked.
+export const removeTeam = async (serverId, teamId) => {
+  const server = await ServerModel.findOne({ serverId });
+  if (!server) throw new RuleError('Server not found');
+  if (server.status === 'finished') throw new RuleError('Auction has ended');
+  if (!findTeamById(server, teamId)) throw new RuleError('Team not found');
+
+  server.teams = server.teams.filter((team) => team.id !== teamId);
+  server.roomSessions = server.roomSessions.filter((session) => session.teamId !== teamId);
+  server.playerPool = server.playerPool.map((player) => player.soldTo?.id === teamId
+    ? {
+      ...(player.toObject?.() ?? player),
+      status: 'available',
+      soldPrice: null,
+      currentTeam: undefined,
+      soldTo: null,
+    }
+    : player);
+  server.soldPlayers = server.soldPlayers.filter((player) => player.soldTo?.id !== teamId);
+
+  const round = server.currentAuction;
+  if (round?.auctionStatus === 'running') {
+    round.bidHistory = round.bidHistory.filter((bid) => bid.teamId !== teamId);
+    // Reopen bidding from the base price if the removed team was winning.
+    if (round.highestBidder?.id === teamId) {
+      round.highestBidder = null;
+      round.currentBid = round.basePrice;
+      round.bidHistory = [];
+      Object.assign(round, roundTimer(isAutoTimerEnabled(server.auctionSettings)));
+    }
+  }
+
+  const running = round?.auctionStatus === 'running';
+  if (server.status === 'live' && (!server.teams.length || (!running && !canContinue(server)))) {
+    server.status = 'finished';
+    server.currentAuction = buildEmptyAuctionState();
+  }
   await server.save();
   return server;
 };

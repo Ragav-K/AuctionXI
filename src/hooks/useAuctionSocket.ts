@@ -59,6 +59,14 @@ export const useAuctionSocket = () => {
       state.setRoomError(event.message);
     };
 
+    const removed = (event: RoomEvent) => {
+      if (!active(event)) return;
+      const state = useAuctionStore.getState();
+      state.clearState();
+      state.setRoomError('The auctioneer removed your team from the room.');
+    };
+
+    socket.on('teamRemoved', removed);
     socket.on('connect', join);
     socket.on('disconnect', disconnect);
     socket.on('roomJoined', joined);
@@ -71,6 +79,7 @@ export const useAuctionSocket = () => {
 
     return () => {
       clearTimeout(retry);
+      socket.off('teamRemoved', removed);
       socket.off('connect', join);
       socket.off('disconnect', disconnect);
       socket.off('roomJoined', joined);
@@ -104,4 +113,5 @@ export const emitInitAuction = (playerId: string, basePrice: number) =>
 
 export const emitSellPlayer = (playerId?: string) => sendAction('sellPlayer', { playerId });
 export const emitUnsoldPlayer = (playerId?: string) => sendAction('unsoldPlayer', { playerId });
+export const emitRemoveTeam = (teamId: string) => sendAction('removeTeam', { teamId });
 export const emitFinishAuction = () => sendAction('finishAuction');

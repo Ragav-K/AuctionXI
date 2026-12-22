@@ -5,6 +5,7 @@ import { Button, Card } from './shared';
 import type { Screen } from '../types/auction';
 import { useAuctionStore } from '../store/auctionStore';
 import { useNavigate } from 'react-router-dom';
+import { RemoveTeamButton } from './RemoveTeamButton';
 
 export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) => {
   const navigate = useNavigate();
@@ -16,8 +17,9 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
     serverId: state.serverId,
   }));
 
-  const maxTeamSlots = auctionSettings.teamCount || auctionSettings.maxTeams || 8;
-  const emptySlots = Math.max(maxTeamSlots - teams.length, 0);
+  // A team count of 0 means the room has no limit.
+  const maxTeamSlots = auctionSettings.teamCount ?? auctionSettings.maxTeams ?? 8;
+  const emptySlots = maxTeamSlots ? Math.max(maxTeamSlots - teams.length, 0) : 1;
   const connected = useAuctionStore((state) => state.socketConnected);
   const canStart = connected && user?.role === 'host' && status === 'waiting' && teams.length > 0;
 
@@ -126,6 +128,7 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
                     {team.players?.length ?? 0} / {auctionSettings.playersPerTeam || auctionSettings.maxPlayers || 18}
                   </span>
                 </div>
+                <RemoveTeamButton teamId={team.id!} teamName={team.name} />
               </div>
             </Card>
           </motion.div>
@@ -141,7 +144,7 @@ export const Lobby = ({ onNavigate }: { onNavigate: (screen: Screen) => void }) 
       </div>
 
       <Card className="w-full flex flex-wrap gap-3 items-center justify-between text-sm text-white/70">
-        <span>{teams.length} / {maxTeamSlots} teams joined</span>
+        <span>{maxTeamSlots ? `${teams.length} / ${maxTeamSlots} teams joined` : `${teams.length} teams joined · no limit`}</span>
         <span>{auctionSettings.autoTimer ? '30-second rounds' : 'Manual rounds'}</span>
         <span>Overseas limit per team · {auctionSettings.maxForeignPlayers}</span>
       </Card>

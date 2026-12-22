@@ -116,7 +116,7 @@ test('switching rooms revokes previous access, even on delayed join and leave', 
   await viewer.send('joinServer', host);
   await viewer.send('joinServer', other.team);
   await viewer.send('leaveRoom', { serverId });
-  assert.deepEqual([...viewer.joined], [other.team.serverId]);
+  assert.deepEqual([...viewer.joined], [other.team.serverId, `${other.team.serverId}:red`]);
   await viewer.send('initAuction', { ...round, basePrice: 1 });
   assert.equal(server().status, 'waiting');
   const late = viewer.send('rejoinRoom', host);

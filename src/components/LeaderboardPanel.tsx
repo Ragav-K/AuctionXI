@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Trophy, ChevronLeft, X } from 'lucide-react';
 import type { Team } from '../types/auction';
+import { RemoveTeamButton } from './RemoveTeamButton';
 
 const buildLeaderboard = (teams: Team[]) =>
   [...teams]
@@ -39,6 +40,7 @@ export const StandingsTable = ({ teams }: { teams: Team[] }) => (
             <span className="block text-xs font-normal text-white/60">
               {team.isEliminated ? 'Eliminated' : team.owner}
             </span>
+            <RemoveTeamButton teamId={team.id!} teamName={team.name} />
           </th>
           <td className="text-right font-black tabular-nums">{team.totalPoints ?? 0}</td>
           <td className="text-right font-black tabular-nums">{team.players.length}</td>

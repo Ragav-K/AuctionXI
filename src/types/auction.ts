@@ -76,6 +76,7 @@ export interface AuctionSettings {
   autoTimer?: boolean;
   publicServer: boolean;
   teamCount?: number;
+  noTeamLimit?: boolean;
   budget?: number;
 }
 
