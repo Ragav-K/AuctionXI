@@ -91,7 +91,7 @@ const auctionSettings = {
   serverName: 'Private room',
   serverPassword: password,
   teamCount: 2,
-  playersPerTeam: 3,
+  playersPerTeam: 4,
   roleRules: { batsmen: 1, bowlers: 1, allRounders: 1 },
   maxForeignPlayers: 1,
   budget: 100,

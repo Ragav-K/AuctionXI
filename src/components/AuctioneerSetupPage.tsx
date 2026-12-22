@@ -4,11 +4,11 @@ import { Button, Card } from './shared';
 import { useAuctionStore } from '../store/auctionStore';
 import { emitFinishAuction, emitInitAuction } from '../hooks/useAuctionSocket';
 import { RoomNotice } from './RoomNotice';
-import type { Player, PlayerCategory } from '../types/auction';
+import type { Player, PlayerRole } from '../types/auction';
 import { ArrowLeft, Trophy, Zap } from 'lucide-react';
 import { LeaderboardPanel } from './LeaderboardPanel';
 
-const CATEGORIES: PlayerCategory[] = ['Platinum', 'Gold', 'Silver', 'Bronze'];
+const ROLES: PlayerRole[] = ['Batsman', 'Wicketkeeper-Batsman', 'Bowler', 'All-rounder'];
 
 export const AuctioneerSetupPage = () => {
   const navigate = useNavigate();
@@ -24,10 +24,10 @@ export const AuctioneerSetupPage = () => {
   }));
 
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<PlayerCategory>('Platinum');
+  const [selectedRole, setSelectedRole] = useState<PlayerRole>('Batsman');
   const players = useMemo(() => playerPool
-    .filter((player) => player.category === selectedCategory)
-    .sort((a, b) => (b.points ?? 0) - (a.points ?? 0)), [playerPool, selectedCategory]);
+    .filter((player) => player.role === selectedRole)
+    .sort((a, b) => (b.points ?? 0) - (a.points ?? 0)), [playerPool, selectedRole]);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [basePriceInput, setBasePriceInput] = useState('');
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -128,22 +128,22 @@ export const AuctioneerSetupPage = () => {
                 </span>
               </div>
               <div className="flex flex-wrap gap-3">
-                {CATEGORIES.map((category) => (
+                {ROLES.map((role) => (
                   <button
-                    key={category}
+                    key={role}
                     type="button"
                     onClick={() => {
-                      setSelectedCategory(category);
+                      setSelectedRole(role);
                       setSelectedPlayer(null);
                       setRoomError(null);
                     }}
                     className={`px-4 py-2 rounded-full text-xs font-bold uppercase tracking-[0.2em] border ${
-                      selectedCategory === category
+                      selectedRole === role
                         ? 'bg-neon-green text-navy-deep border-neon-green'
                         : 'border-white/10 text-white/60 hover:text-white'
                     }`}
                   >
-                    {category}
+                    {role}
                   </button>
                 ))}
               </div>
@@ -153,7 +153,7 @@ export const AuctioneerSetupPage = () => {
               <Card className="lg:col-span-2">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-black uppercase tracking-widest text-white/60">
-                    {selectedCategory} Players
+                    {selectedRole} Players
                   </h3>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[500px] overflow-y-auto pr-2">
@@ -185,7 +185,7 @@ export const AuctioneerSetupPage = () => {
                   })}
                   {!players.length && socketConnected && (
                     <p className="text-sm text-white/40 col-span-full">
-                      No players found in this category.
+                      No players found for this position.
                     </p>
                   )}
                 </div>

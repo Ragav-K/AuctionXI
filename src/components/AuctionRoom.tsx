@@ -85,7 +85,9 @@ export const AuctionRoom = ({ onNavigate }: { onNavigate?: (screen: Screen) => v
     && currentPlayer && (!autoTimerEnabled || timer > 0);
   const biddingLocked = !roundOpen || !userTeam || userTeam.isEliminated || squadFull || overseasBlocked;
   const nextBid = (increment: number) => (Math.round(currentBid * 100) + Math.round(increment * 100)) / 100;
-  const roleFull = userTeam && currentPlayer && (
+  const fillsKeeperSlot = currentPlayer?.role === 'Wicketkeeper-Batsman'
+    && (userTeam?.wicketkeepersCount ?? 0) < (roleRules.wicketkeepers ?? 1);
+  const roleFull = userTeam && currentPlayer && !fillsKeeperSlot && (
     currentPlayer.role === 'Bowler' ? (userTeam.bowlersCount ?? 0) >= roleRules.bowlers :
     currentPlayer.role === 'All-rounder' ? (userTeam.allRoundersCount ?? 0) >= roleRules.allRounders :
     (userTeam.batsmenCount ?? 0) >= roleRules.batsmen
@@ -110,7 +112,7 @@ export const AuctionRoom = ({ onNavigate }: { onNavigate?: (screen: Screen) => v
   const resolutionWinnerName = lastResolution?.winner?.name || 'No team';
   const safePlayerName = currentPlayer?.name || 'No player';
   const safePlayerRole = currentPlayer?.role || 'TBD';
-  const safePlayerCategory = currentPlayer?.category || 'Unassigned';
+  const safePlayerPoints = currentPlayer?.points ?? 0;
   const safePlayerImage = currentPlayer?.image || '';
   const safePlayerDescription =
     currentPlayer?.description || 'Detailed analysis will appear when AI insights are available.';
@@ -265,9 +267,9 @@ export const AuctionRoom = ({ onNavigate }: { onNavigate?: (screen: Screen) => v
                   <div className="grid grid-cols-2 gap-4">
                     <div className="p-3 bg-white/5 rounded-xl border border-white/5">
                       <p className="text-[10px] font-bold text-white/40 uppercase tracking-widest mb-1">
-                        Category
+                        Points
                       </p>
-                      <p className="text-lg font-black">{safePlayerCategory}</p>
+                      <p className="text-lg font-black">{safePlayerPoints}</p>
                     </div>
                     <div className="p-3 bg-white/5 rounded-xl border border-white/5">
                       <p className="text-[10px] font-bold text-white/40 uppercase tracking-widest mb-1">
@@ -345,8 +347,8 @@ export const AuctionRoom = ({ onNavigate }: { onNavigate?: (screen: Screen) => v
                 {currentPlayer ? (
                   <div className="grid grid-cols-3 gap-4 text-left mt-8 text-xs uppercase tracking-widest text-white/40">
                     <div>
-                      <p className="mb-1">Category</p>
-                      <p className="text-white text-base font-black">{safePlayerCategory}</p>
+                      <p className="mb-1">Points</p>
+                      <p className="text-white text-base font-black">{safePlayerPoints}</p>
                     </div>
                     <div>
                       <p className="mb-1">Role</p>

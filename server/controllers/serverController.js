@@ -8,12 +8,10 @@ import { publicServer, hashRoomPassword, verifyRoomPassword, issueSession } from
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const playerDatasetCandidates = [
-  path.join(__dirname, '..', '..', 'IPL Players Dataset.json'),
   path.join(__dirname, '..', 'data', 'players.json'),
 ];
 
 const DEFAULT_TIMER_DURATION = 30;
-const POOL_BUFFER = 10;
 const MIN_BASE_LAKHS = 1;
 const MIN_RAISE_LAKHS = 10;
 
@@ -144,13 +142,11 @@ const validateRoleDistribution = (roleRules, playersPerTeam) => {
       throw new RuleError('Role counts must be non-negative whole numbers');
     }
   });
-  if (roleRules.batsmen < MIN_WICKETKEEPERS) {
-    throw new RuleError('Wicketkeepers count as batsmen, so at least 1 batsman slot is required');
-  }
   const totalRoleSlots =
-    (roleRules.batsmen ?? 0) + (roleRules.bowlers ?? 0) + (roleRules.allRounders ?? 0);
+    (roleRules.batsmen ?? 0) + (roleRules.bowlers ?? 0) + (roleRules.allRounders ?? 0)
+    + MIN_WICKETKEEPERS;
   if (totalRoleSlots !== playersPerTeam) {
-    throw new RuleError('Role distribution must equal total players per team');
+    throw new RuleError('Batsmen, bowlers, all-rounders and the 1 wicketkeeper must add up to players per team');
   }
 };
 
@@ -198,61 +194,34 @@ const buildAuctionPool = async (rules) => {
   // Reserve the unavoidable overseas slots for each role before drawing any
   // extras. Otherwise a random draw can make a valid set of squads impossible.
   const roles = Object.entries(ROLE_LABEL_MAP).map(([key, label]) => {
-    const needed = teams * roleRules[key];
+    // Keepers share the batsman pool, so it must also cover the keeper slots.
+    const needed = teams * (roleRules[key] + (key === 'batsmen' ? MIN_WICKETKEEPERS : 0));
     const pool = allPlayers.filter((player) => normalizeRoleLabel(player.role) === label.toLowerCase());
     if (pool.length < needed) {
       throw new RuleError(`Not enough ${label} players. Required ${needed}, found ${pool.length}.`);
     }
     const domestic = pool.filter((player) => !player.isForeign).length;
     let minimumForeign = Math.max(0, needed - domestic);
-    let keepers = [];
     if (key === 'batsmen') {
+      const keepers = pool.filter(isWicketkeeper);
       const wkNeeded = teams * MIN_WICKETKEEPERS;
-      const wkPool = pool.filter(isWicketkeeper);
-      if (wkPool.length < wkNeeded) {
-        throw new RuleError(`Not enough wicketkeepers. Required ${wkNeeded}, found ${wkPool.length}.`);
+      if (keepers.length < wkNeeded) {
+        throw new RuleError(`Not enough wicketkeepers. Required ${wkNeeded}, found ${keepers.length}.`);
       }
-      const wkDomestic = wkPool.filter((player) => !player.isForeign);
-      const wkForeign = wkPool.filter((player) => player.isForeign);
-      keepers = [...shuffle(wkDomestic), ...shuffle(wkForeign)].slice(0, wkNeeded);
-      const keeperForeign = keepers.filter((player) => player.isForeign).length;
-      minimumForeign = Math.max(minimumForeign, keeperForeign);
+      const domesticKeepers = keepers.filter((player) => !player.isForeign).length;
+      minimumForeign = Math.max(minimumForeign, wkNeeded - domesticKeepers);
     }
-    return { key, pool, needed, minimumForeign, keepers };
+    return { key, pool, needed, minimumForeign };
   });
 
   const requiredForeign = roles.reduce((total, role) => total + role.minimumForeign, 0);
-  let spareForeign = teams * maxForeignPlayers - requiredForeign;
-  if (spareForeign < 0) {
+  if (requiredForeign > teams * maxForeignPlayers) {
     throw new RuleError(
       `Not enough domestic players for these roles. Set Max Foreign to at least ${Math.ceil(requiredForeign / teams)} or reduce team count or squad size.`
     );
   }
 
-  const selected = new Set();
-  for (const { pool, needed, minimumForeign, keepers } of shuffle(roles)) {
-    let allocated = 0;
-    let foreign = 0;
-    keepers.forEach((player) => {
-      selected.add(player);
-      allocated += 1;
-      if (player.isForeign) foreign += 1;
-    });
-    for (const player of shuffle(pool)) {
-      if (allocated === needed) break;
-      if (selected.has(player)) continue;
-      if (player.isForeign && foreign >= minimumForeign + spareForeign) continue;
-      selected.add(player);
-      allocated += 1;
-      if (player.isForeign) foreign += 1;
-    }
-    spareForeign -= foreign - minimumForeign;
-  }
-
-  const extras = shuffle(allPlayers).filter(
-    (player) => !selected.has(player) && (maxForeignPlayers > 0 || !player.isForeign)
-  );
-  const pool = [...selected, ...extras.slice(0, POOL_BUFFER)];
+  const pool = allPlayers;
   return {
     requiredPlayers: pool.length,
     pool,
@@ -286,6 +255,9 @@ const updateTeamMetrics = (team, roleRules = {}) => {
       counters[`${role}Count`] += 1;
     }
   });
+
+  // The first keeper has its own slot; extra keepers count as batsmen.
+  counters.batsmenCount -= Math.min(counters.wicketkeepersCount, MIN_WICKETKEEPERS);
 
   team.batsmenCount = counters.batsmenCount;
   team.bowlersCount = counters.bowlersCount;
@@ -363,7 +335,9 @@ const canContinue = (server) => {
   return server.teams.some((team) => server.playerPool.some((player) => {
     if (player.status !== 'available' || purchaseError(server, team, player, minimumPrice)) return false;
     const role = getRoleKey(player.role);
-    return !roles || team[`${role}Count`] < roles[role];
+    const fillsKeeperSlot = isWicketkeeper(player)
+      && team.players.filter(isWicketkeeper).length < MIN_WICKETKEEPERS;
+    return !roles || fillsKeeperSlot || team[`${role}Count`] < roles[role];
   }));
 };
 

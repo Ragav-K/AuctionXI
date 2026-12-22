@@ -13,7 +13,7 @@ const player = (id, role = 'Batsman', isForeign = false) => ({
 
 // Use Mongoose hydration on every read so tests also catch missing schema paths.
 function room(t, {
-  batsmen = 1, bowlers = 0, maxForeignPlayers = 0, budget = 10,
+  batsmen = 0, bowlers = 0, maxForeignPlayers = 0, budget = 10,
   teams = ['red', 'blue'], autoTimer = false,
   pool = [player('keeper', 'Wicketkeeper-Batsman'), player('bat'), player('bowl', 'Bowler')],
 } = {}) {
@@ -21,7 +21,7 @@ function room(t, {
     serverId, hostId: 'host',
     auctionSettings: { autoTimer },
     auctionRules: {
-      teams: teams.length, playersPerTeam: batsmen + bowlers, maxForeignPlayers,
+      teams: teams.length, playersPerTeam: batsmen + bowlers + 1, maxForeignPlayers,
       roleRules: { batsmen, bowlers, allRounders: 0 },
     },
     teams: teams.map((id) => ({ id, name: id, color: id, owner: id, budget })),
@@ -49,7 +49,7 @@ test('the final legal squad closes the auction even with ten extra players', asy
   await bid('red');
   await sell();
   assert.equal(state().status, 'live');
-  assert.equal(state().teams[0].batsmenCount, 1);
+  assert.equal(state().teams[0].batsmenCount, 0);
   assert.equal(state().teams[0].totalPoints, 80);
   await start('bat');
   await assert.rejects(bid('red'), /squad is full/);
@@ -60,7 +60,7 @@ test('the final legal squad closes the auction even with ten extra players', asy
   await assert.rejects(start('extra0'), /ended/);
 });
 
-test('wicketkeeper-batsmen count against the role limit and the last elimination ends play', async (t) => {
+test('a second keeper counts against the batsman limit and the last elimination ends play', async (t) => {
   const { start, bid, sell, state } = room(t, { teams: ['red'], bowlers: 1 });
   for (const id of ['keeper', 'bat']) {
     await start(id);
@@ -68,7 +68,7 @@ test('wicketkeeper-batsmen count against the role limit and the last elimination
     await sell();
   }
   assert.equal(state().teams[0].isEliminated, true);
-  assert.equal(state().teams[0].batsmenCount, 2);
+  assert.equal(state().teams[0].batsmenCount, 1);
   assert.equal(state().status, 'finished');
 });
 
@@ -149,7 +149,7 @@ test('expired bids fail and an unsold round clears the deadline', async (t) => {
 
 test('a team cannot fill its squad without a wicketkeeper', async (t) => {
   const { start, bid, sell, state } = room(t, {
-    teams: ['red'], batsmen: 1, bowlers: 1,
+    teams: ['red'], bowlers: 1,
     pool: [player('bat'), player('bowl', 'Bowler'), player('keeper', 'Wicketkeeper-Batsman')],
   });
   await start('bowl');
@@ -167,25 +167,15 @@ const response = {
   status(status) { return { json: (body) => ({ status, body }) }; },
 };
 
-test('pool construction reserves enough domestic players across roles', async () => {
-  const query = { teams: 10, playersPerTeam: 18, batsmen: 7, bowlers: 7, allRounders: 4, maxForeignPlayers: 6 };
+test('the pool offers every player and rejects a squad total that omits the keeper', async () => {
+  const query = { teams: 10, playersPerTeam: 18, batsmen: 6, bowlers: 7, allRounders: 4, maxForeignPlayers: 6 };
   const { status, body } = await previewAuctionPlayerPool({ query }, response);
   assert.equal(status, 200);
   const players = Object.values(body.grouped).flat();
-  assert.equal(new Set(players.map((p) => p.id)).size, 190);
-  const requiredOverseas = [['Batsman', 70], ['Bowler', 70], ['All-rounder', 40]].map(([role, needed]) => {
-    const group = players.filter((p) => (p.role === 'Wicketkeeper-Batsman' ? 'Batsman' : p.role) === role);
-    assert.ok(group.length >= needed);
-    return Math.max(0, needed - group.filter((p) => !p.isForeign).length);
-  });
-  assert.ok(requiredOverseas.reduce((a, b) => a + b) <= 60);
-  const failed = await previewAuctionPlayerPool({ query: { ...query, maxForeignPlayers: 5 } }, response);
+  assert.ok(players.length > 800);
+  assert.equal(new Set(players.map((p) => p.id)).size, players.length);
+  const failed = await previewAuctionPlayerPool({ query: { ...query, batsmen: 7 } }, response);
   assert.equal(failed.status, 400);
-  assert.match(failed.body.message, /domestic/);
-  const domestic = await previewAuctionPlayerPool({
-    query: { teams: 2, playersPerTeam: 3, batsmen: 3, maxForeignPlayers: 0 },
-  }, response);
-  assert.ok(Object.values(domestic.body.grouped).flat().every((p) => !p.isForeign));
 });
 
 test('invalid team count, foreign limit or budget fails creation before saving', async () => {

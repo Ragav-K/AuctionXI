@@ -9,7 +9,7 @@ A multiplayer cricket auction platform. Create or join an auction room, bid in r
 - **Squad building:** track your purchased players on your own squad card
 - **Leaderboard:** compare teams as the auction progresses
 - **Team customisation:** pick your team colour
-- **Player dataset:** built-in IPL players dataset (`IPL Players Dataset.json`)
+- **Player dataset:** built-in IPL players dataset (`server/data/players.json`)
 
 ## Tech Stack
 
@@ -28,7 +28,6 @@ A multiplayer cricket auction platform. Create or join an auction room, bid in r
 AuctionXI/
 ├── src/        # React frontend (components, store, hooks, services)
 ├── server/     # Express + Socket.IO backend (routes, controllers, models, sockets)
-└── IPL Players Dataset.json
 ```
 
 ## Getting Started

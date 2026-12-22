@@ -47,11 +47,8 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
       allRounders: Number(formValues.allRounders),
       wicketkeepers: 1,
     };
-    const totalRolePlayers = roleRules.batsmen + roleRules.bowlers + roleRules.allRounders;
-    if (roleRules.batsmen < 1) {
-      setError('At least 1 batsman slot is required because the mandatory wicketkeeper counts as a batsman.');
-      return;
-    }
+    const totalRolePlayers = roleRules.batsmen + roleRules.bowlers + roleRules.allRounders
+      + roleRules.wicketkeepers;
 
     if (![teams, playersPerTeam].every((n) => Number.isInteger(n) && n > 0)) {
       setError('Team count and players per team must be positive whole numbers.');
@@ -68,7 +65,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
     }
 
     if (totalRolePlayers !== playersPerTeam) {
-      setError('Batsmen, bowlers, and all-rounders must add up exactly to players per team.');
+      setError('Batsmen, bowlers, all-rounders, and the 1 wicketkeeper must add up exactly to players per team.');
       return;
     }
 
@@ -174,7 +171,7 @@ export const CreateAuction = ({ onNavigate }: { onNavigate: (screen: Screen) => 
             </div>
 
             <p className="text-xs text-white/60">
-              Every team must have at least 1 wicketkeeper (fixed). Wicketkeeper-batsmen count as batsmen, so at least 1 batsman slot is needed. Exceeding a role limit eliminates the team.
+              Every team must have at least 1 wicketkeeper (fixed). The wicketkeeper has its own slot in the squad total; any extra wicketkeeper counts as a batsman. Exceeding a role limit eliminates the team.
               Leave Max Foreign blank to allow domestic players only.
             </p>
             <div className="pt-4 space-y-4">
