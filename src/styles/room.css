@@ -4,6 +4,46 @@
 .room-tools {
   margin-left: auto;
 }
+.team-key {
+  color: var(--lime);
+}
+.team-pass {
+  margin: auto;
+  color: white;
+  padding: clamp(16px, 4vw, 28px);
+  width: min(460px, calc(100% - 24px));
+  max-height: 90dvh;
+  overflow-wrap: anywhere;
+}
+.team-pass::backdrop {
+  background: #010917d9;
+  backdrop-filter: blur(5px);
+}
+.team-pass h2 {
+  margin: 14px 0 6px;
+  font-size: 24px;
+}
+.team-pass code {
+  display: block;
+  text-align: center;
+  margin-top: 18px;
+  background: var(--bg);
+  border: 1px dashed #799044;
+  border-radius: 12px;
+  color: var(--lime);
+  font: 700 clamp(13px, 4.4vw, 22px)/1.6 monospace;
+  padding: 16px 4px;
+  user-select: all;
+}
+.team-pass .full {
+  margin-top: 14px;
+}
+@media (max-width: 380px) {
+  .room-tools:has(.team-key) .room-code {
+    font-size: 0;
+    gap: 0;
+  }
+}
 .tabs {
   align-self: stretch;
   margin: 0 auto;

@@ -160,6 +160,7 @@ const mapServerToState = (server: ServerState) => {
 interface RoomSession {
   serverId: string;
   token: string;
+  teamCode: string | null;
   user: UserProfile;
 }
 
@@ -186,6 +187,7 @@ interface AuctionStore {
   lastResolution: AuctionResolution | null;
   user: UserProfile | null;
   token: string | null;
+  teamCode: string | null;
   recentRoom: RoomSession | null;
   roomError: string | null;
   setRoomError: (message: string | null) => void;
@@ -218,6 +220,7 @@ export const useAuctionStore = create<AuctionStore>()(
       lastResolution: null,
       user: null,
       token: null,
+      teamCode: null,
       recentRoom: null,
       roomError: null,
       socketConnected: false,
@@ -230,6 +233,7 @@ export const useAuctionStore = create<AuctionStore>()(
           secretResponse: null,
           playerPool: (server.playerPool ?? []).map(normalizePlayer),
           token: server.token,
+          teamCode: server.teamCode ?? null,
           user,
           recentRoom: null,
           roomError: null,
@@ -321,9 +325,10 @@ export const useAuctionStore = create<AuctionStore>()(
         })),
 
       clearState: (remember = false) =>
-        set(({ serverId, token, user }) => ({
-          recentRoom: remember && serverId && token && user ? { serverId, token, user } : null,
+        set(({ serverId, token, user, teamCode }) => ({
+          recentRoom: remember && serverId && token && user ? { serverId, token, user, teamCode } : null,
           token: null,
+          teamCode: null,
           roomError: null,
           serverId: null,
           roomId: null,
@@ -350,6 +355,7 @@ export const useAuctionStore = create<AuctionStore>()(
         serverId: state.serverId,
         roomId: state.roomId,
         token: state.token,
+        teamCode: state.teamCode,
         user: state.user,
         recentRoom: state.recentRoom,
       }),

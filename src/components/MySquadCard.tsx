@@ -1,4 +1,4 @@
-import { Sparkles, LockKeyhole } from 'lucide-react';
+import { LockKeyhole, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuctionStore } from '../store/auctionStore';
 import { emitSetLineup } from '../hooks/useAuctionSocket';
@@ -7,13 +7,14 @@ import { positions, place, bestXI, fitValue } from '../lib/lineup';
 import { Portrait } from './shared';
 import type { Team, Player } from '../types/auction';
 
-export function MySquadCard({ team, editable = false }: { team: Team; editable?: boolean }) {
-  const { auctionSettings: settings, status, socketConnected } = useAuctionStore();
+export function MySquadCard({ team }: { team: Team }) {
+  const { auctionSettings: settings, user, status, socketConnected } = useAuctionStore();
   const { players } = team;
   const lineup = team.lineup ?? positions.map((_, index) => players[index]?.id ?? null);
   const starters = lineup.map((id) => players.find((p) => p.id === id));
   const bench = players.filter((player) => !lineup.includes(player.id));
-  const canEdit = editable && (status === 'live' || status === 'lineup');
+  const locked = status === 'finished';
+  const canEdit = !locked && user?.role === 'participant' && user.teamId === team.id;
   const rules = settings.rosterRequirements;
   const lineupMode = settings.rankingMode === 'lineup';
   function row(player: Player | undefined, index: number) {
@@ -80,8 +81,10 @@ export function MySquadCard({ team, editable = false }: { team: Team; editable?:
             >
               <Sparkles size={16} /> Auto-pick XI
             </button>
-          ) : status === 'finished' ? (
-            <LockKeyhole size={16} />
+          ) : locked ? (
+            <span className="row muted">
+              <LockKeyhole size={16} /> XI locked
+            </span>
           ) : null}
         </div>
         {canEdit && players.length > 0 && (
@@ -93,7 +96,7 @@ export function MySquadCard({ team, editable = false }: { team: Team; editable?:
         {!players.length && (
           <p className="note">
             No players bought yet.{' '}
-            {editable && (
+            {canEdit && (
               <Link className="lime" to="/auction/live">
                 Back to auction
               </Link>

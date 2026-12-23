@@ -81,9 +81,10 @@ async function createTestApi(t) {
     assert.doesNotMatch(text, /roomSessions|tokenHash|hostId|serverPassword|scrypt\$|test-room-password/);
     if (status === 404) return;
     const result = JSON.parse(text);
-    if (!['/join', '/create'].includes(path) || status >= 400) {
+    if (!['/join', '/create', '/continue'].includes(path) || status >= 400) {
       assert.equal(result.token, undefined);
     }
+    if (!['/join', '/continue'].includes(path) || status >= 400) assert.equal(result.teamCode, undefined);
     return result;
   };
   return { rooms, request };
@@ -136,6 +137,45 @@ test('lookup and join validate credentials before revealing team names and color
   assert.equal(snapshot.teams[0].id, joined.teamId);
   assert.ok(!JSON.stringify(snapshot).includes(joined.token));
   assert.ok(!JSON.stringify(rooms.get(serverId)).includes(joined.token));
+});
+
+test('a private team code resumes the same live team and stops working after removal', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const host = await request('/create', 201, { body: { auctionSettings: { ...auctionSettings, autoTimer: false } } });
+  const { serverId } = host;
+  const join = (teamName, color) => request('/join', 200, {
+    body: { serverId, serverPassword: password, ownerName: 'Owner', teamName, color },
+  });
+  const first = await join('Kings', '#123456');
+  const second = await join('Stars', '#abcdef');
+  assert.match(first.teamCode, /^[A-F0-9]{6}(-[A-Z0-9]{4}){4}$/);
+  assert.notEqual(first.teamCode, second.teamCode);
+  assert.ok(!JSON.stringify(second).includes(first.teamCode));
+  assert.ok(!JSON.stringify(rooms.get(serverId)).includes(first.teamCode));
+  const resume = (teamCode, status = 200) => request('/continue', status, {
+    body: { teamCode, role: 'host', teamId: second.teamId },
+  });
+  await resume(serverId, 401);
+  await resume(serverId + '-2222-2222-2222-2222', 401);
+  const playerId = (await loadPlayers()).find(p => !p.isForeign && p.role === 'Bowler').id;
+  await selectAuctionPlayer({ serverId, playerId, basePrice: 1 });
+  await applyBid({ serverId, teamId: first.teamId, playerId, amount: 2 });
+  await resolveCurrentPlayer({ serverId, playerId });
+  const restored = await resume(first.teamCode.toLowerCase().replaceAll('-', ' '));
+  const session = await authenticateRoom(serverId, restored.token);
+  assert.equal(session.role, 'participant');
+  assert.equal(session.teamId, first.teamId);
+  assert.equal(restored.status, 'live');
+  assert.equal(restored.teamId, first.teamId);
+  assert.equal(restored.teamCode, first.teamCode);
+  const mine = restored.teams.find(t => t.id === first.teamId);
+  assert.equal(mine.budget, 98);
+  assert.equal(mine.lineup[0], playerId);
+  assert.equal(rooms.get(serverId).roomSessions.length, 3);
+  assert.equal((await resume(first.teamCode)).teams.length, 2);
+  await removeTeam(serverId, first.teamId);
+  await resume(first.teamCode, 401);
+  assert.equal((await resume(second.teamCode)).teamId, second.teamId);
 });
 
 test('reads require a token scoped to this room and HTTP cannot start auctions or bid', async (t) => {

@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { ServerModel } from '../models/Server.js';
-import { publicServer, hashRoomPassword, verifyRoomPassword, issueSession } from '../services/roomAuth.js';
+import { publicServer, hashRoomPassword, verifyRoomPassword, issueSession, issueTeamAccess } from '../services/roomAuth.js';
 
 import { loadPlayers, groupByRole, playerRoles, roomPlayers } from '../services/playerCatalog.js';
 import {
@@ -198,7 +198,7 @@ const canContinue = async (server) => {
 };
 
 const proceedToRankings = (server) => {
-  // Allow final purchases and trades to be positioned before the host locks the XI.
+  // XI rooms allow a last review before the host locks the rankings.
   server.status = server.teams.length && server.auctionSettings.rankingMode === 'lineup'
     ? 'lineup' : 'finished';
 };
@@ -378,9 +378,9 @@ export const joinServer = async (req, res, next) => {
         server.auctionRules?.roleRules
       )
     );
-    const token = issueSession(server, 'participant', teamId);
+    const { token, teamCode } = issueTeamAccess(server, teamId);
     await server.save();
-    return res.status(200).json({ ...publicServer(server), token, teamId });
+    return res.status(200).json({ ...publicServer(server), token, teamId, teamCode });
   } catch (error) {
     if (error.name === 'VersionError') {
       return res.status(409).json({ message: 'The room changed while you were joining. Please try again.' });
@@ -750,9 +750,8 @@ export const closeTrading = async (serverId) => {
 export const setLineup = async ({ serverId, teamId, lineup, previous }) => {
   const server = await ServerModel.findOne({ serverId });
   if (!server) throw new RuleError('Server not found');
-  if (server.status !== 'live' && server.status !== 'lineup') {
-    throw new RuleError('Lineups can only be edited during bidding or lineup review');
-  }
+  if (server.status === 'waiting') throw new RuleError('Buy a player before editing your XI');
+  if (server.status === 'finished') throw new RuleError('Rankings are locked. Your playing XI is final.');
   const team = findTeamById(server, teamId);
   if (!team) throw new RuleError('Team not found');
   updateTeamMetrics(team, server.auctionRules?.roleRules ?? server.auctionSettings.roleRules);

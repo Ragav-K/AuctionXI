@@ -26,11 +26,31 @@ export const verifyRoomPassword = async (stored, password) => {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 };
 
-// The browser receives the opaque token once, in its own create or join response.
-export const issueSession = (server, role, teamId) => {
-  const token = randomBytes(32).toString('hex');
+export const issueSession = (server, role, teamId, token = randomBytes(32).toString('hex')) => {
   server.roomSessions.push({ tokenHash: digest(token), role, teamId });
   return token;
+};
+
+// The six-character prefix locates the room. The 16 private symbols add 80
+// random bits. Reusing the code restores the same revocable team session.
+const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const readTeamCode = (value) => {
+  if (typeof value !== 'string' || value.length > 64) return null;
+  const code = value.replace(/[\s-]/g, '').toUpperCase();
+  if (!/^[A-F0-9]{6}[2-9A-HJ-NP-Z]{16}$/.test(code)) return null;
+  const serverId = code.slice(0, 6);
+  const teamCode = [serverId, ...code.slice(6).match(/.{4}/g)].join('-');
+  return { serverId, teamCode, token: digest('auctionxi:team:' + code) };
+};
+
+export const issueTeamAccess = (server, teamId) => {
+  let access;
+  do {
+    const secret = Array.from(randomBytes(16), (byte) => alphabet[byte % 32]).join('');
+    access = readTeamCode(server.serverId + secret);
+  } while (server.roomSessions.some((session) => session.tokenHash === digest(access.token)));
+  issueSession(server, 'participant', teamId, access.token);
+  return access;
 };
 
 export const authenticateRoom = async (serverId, token) => {

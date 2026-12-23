@@ -6,7 +6,7 @@ import {
   getPlayersByRole,
 } from '../controllers/serverController.js';
 import { ServerModel } from '../models/Server.js';
-import { authenticateRoom, verifyRoomPassword } from '../services/roomAuth.js';
+import { authenticateRoom, publicServer, readTeamCode, verifyRoomPassword } from '../services/roomAuth.js';
 import { inRoom } from '../services/roomQueue.js';
 
 const router = Router();
@@ -55,6 +55,19 @@ router.post('/lookup', async (req, res, next) => {
 });
 
 router.post('/create', createServer);
+router.post('/continue', async (req, res, next) => {
+  const access = readTeamCode(req.body?.teamCode);
+  const denied = () => res.status(401).json({ message: 'Invalid team code or the team is no longer available.' });
+  if (!access) return denied();
+  try {
+    const { server, role, teamId } = await authenticateRoom(access.serverId, access.token);
+    if (role !== 'participant' || !server.teams.some((team) => team.id === teamId)) return denied();
+    return res.json({ ...publicServer(server), ...access, teamId });
+  } catch (error) {
+    if (error.code === 'INVALID_SESSION') return denied();
+    return next(error);
+  }
+});
 router.post('/join', (req, res, next) =>
   inRoom(req.body?.serverId, () => joinServer(req, res, next)).catch(next)
 );

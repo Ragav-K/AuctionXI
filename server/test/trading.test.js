@@ -160,22 +160,28 @@ test('decline, withdrawal and opting out never move players, and finished teams 
   await assert.rejects(offer(), /not open/);
 });
 
-test('a trade preserves XI slots and reserves, then the auctioneer can close trading for review', async (t) => {
+test('a trade uses the latest XI and owners can keep editing after opting out', async (t) => {
   const { room, team, propose, status } = await openRoom(t, { lineup: true });
-  team('blue').lineup.reverse();
   const reserve = team('red').players.at(-1);
   reserve.points = 100;
   reserve.fit = [100, 100, 100, 100, 100, 100, 100, 100, 20, 100, 100];
+  const id = await propose('red', 'blue', 'red10', 'blue1');
+  await setLineup({ serverId, teamId: 'blue', lineup: [...team('blue').lineup].reverse() });
   const before = structuredClone(team('blue').lineup);
   const projected = projectTrade(team('blue'), 'blue1', reserve);
   assert.deepEqual(team('blue').lineup, before);
-  const id = await propose('red', 'blue', 'red10', 'blue1');
   await answer('blue', id);
   assert.equal(team('red').lineup.includes('blue1'), false);
   assert.equal(team('red').players.at(-1).id, 'blue1');
   assert.equal(team('blue').lineup[8], 'red10');
   assert.equal(team('blue').lineupPoints, 810);
   assert.equal(projected.lineupPoints, team('blue').lineupPoints);
+  await finish('green');
+  const greenXI = [...team('green').lineup].reverse();
+  await setLineup({ serverId, teamId: 'green', lineup: greenXI });
+  assert.equal(room().status, 'trading');
+  assert.deepEqual(room().trading.finishedTeamIds, ['green']);
+  assert.deepEqual(team('green').lineup, greenXI);
   const pending = await propose('blue', 'red', 'red10', 'blue1');
   await closeTrading(serverId);
   assert.equal(room().status, 'lineup');

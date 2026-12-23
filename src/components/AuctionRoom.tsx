@@ -5,6 +5,7 @@ import { useAuctionStore } from '../store/auctionStore';
 import { emitFinishAuction, emitFinalizeLineups } from '../hooks/useAuctionSocket';
 import { Attribution, Brand, Portrait } from './shared';
 import { Lobby, RoomCode } from './Lobby';
+import { TeamCode } from './TeamCode';
 import { PlayerPool } from './PlayerPool';
 import { MySquadCard } from './MySquadCard';
 import { LeaderboardPanel } from './LeaderboardPanel';
@@ -49,8 +50,8 @@ function RoundBreak() {
         <p className="muted">
           {review
             ? host
-              ? 'Give teams time to arrange their final XI. Locking the rankings ends the auction.'
-              : 'Set your batting order before the auctioneer locks the rankings.'
+              ? 'Locking rankings makes every playing XI and the results final.'
+              : 'You can change your playing XI until the auctioneer locks the rankings.'
             : host
               ? 'Choose another player or close bidding.'
               : 'Waiting for the auctioneer to start the next round.'}
@@ -93,8 +94,18 @@ function RoundBreak() {
 export function AuctionRoom() {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const { status, teams, user, clearState, currentPlayer, playerPool, serverId, tradeOffers, secretBid } =
-    useAuctionStore();
+  const {
+    status,
+    teams,
+    user,
+    clearState,
+    currentPlayer,
+    playerPool,
+    serverId,
+    tradeOffers,
+    secretBid,
+    teamCode,
+  } = useAuctionStore();
   const host = user?.role === 'host';
   const mine = teams.find((team) => team.id === user?.teamId);
   const finished = status === 'finished',
@@ -120,10 +131,12 @@ export function AuctionRoom() {
     const changed = status !== prev.status;
     if (trading && (changed || !nav.some((n) => n.path === tab)))
       navigate('/auction/trades', { replace: true });
-    else if ((finished && changed) || !nav.some((n) => n.path === tab))
+    else if ((finished && changed && tab !== 'squad') || !nav.some((n) => n.path === tab))
       navigate(finished ? '/auction/standings' : '/auction/live', { replace: true });
     else if (
-      (secretBid && secretBid.id !== prev.secret && secretBid.eligibleTeamIds.includes(mine?.id ?? '')) ||
+      (secretBid &&
+        secretBid.id !== prev.secret &&
+        secretBid.eligibleTeamIds.includes(mine?.id ?? '')) ||
       (review && changed && tab !== 'squad') ||
       (currentPlayer && prev.player !== currentPlayer.id && prev.status !== 'idle' && tab === 'players')
     ) {
@@ -168,6 +181,7 @@ export function AuctionRoom() {
             ) : (
               serverId && <RoomCode />
             )}
+            {teamCode && !host && <TeamCode code={teamCode} name={user.teamName} />}
             <button
               className="icon-btn"
               aria-label="Exit room"
@@ -194,7 +208,7 @@ export function AuctionRoom() {
         {tab !== 'live' && currentPlayer && <BidDock />}
         {review && tab !== 'live' && (
           <Link to="/auction/live" className="review-link">
-            Final lineup review · {host ? 'Lock rankings' : 'Check your XI before rankings lock'}{' '}
+            {host ? 'Final lineup review · Lock rankings' : 'Return to lineup review'}{' '}
             <ArrowRight size={16} />
           </Link>
         )}
@@ -209,7 +223,12 @@ export function AuctionRoom() {
                 <h1 className="display">My squad</h1>
                 <b className="lime">{money(mine.budget)} left</b>
               </div>
-              <MySquadCard team={mine} editable />
+              {finished && (
+                <Link className="review-link" to="/auction/standings">
+                  View results <ArrowRight size={16} />
+                </Link>
+              )}
+              <MySquadCard team={mine} />
             </>
           )
         ) : (

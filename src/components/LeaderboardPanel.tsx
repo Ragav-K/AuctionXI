@@ -73,7 +73,9 @@ export function LeaderboardPanel() {
       )}
       <p className="muted">
         {xi
-          ? 'XI score combines AI Peak with position fit. Total points include reserves.'
+          ? final
+            ? 'Playing XIs and rankings are locked.'
+            : 'XI scores and rankings update whenever owners change their playing XI.'
           : 'Total points add up every player’s AI Peak.'}{' '}
         Select a team to see its squad.
       </p>

@@ -370,8 +370,15 @@
     width: max-content;
     max-width: calc(100vw - 24px);
   }
-  .trading-head > div {
+  .trading-head > div:first-child {
     max-width: calc(100% - 145px);
+  }
+  .trading-head .actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .trading-head .actions:has(.secondary:only-child) {
+    width: auto;
   }
   .trade-columns h2:not(.display),
   .trade-log h2 {
@@ -446,7 +453,7 @@
   }
 }
 @media (max-width: 365px) {
-  .trading-head > div {
+  .trading-head > div:first-child {
     max-width: 100%;
   }
   .trading-head .secondary {

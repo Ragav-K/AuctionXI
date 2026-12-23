@@ -39,6 +39,9 @@ export const createServerApi = (payload: Record<string, unknown>) =>
 export const joinServerApi = (payload: Record<string, unknown>) =>
   request<RoomAdmission>('/api/server/join', { method: 'POST', body: payload });
 
+export const continueAuctionApi = (teamCode: string) =>
+  request<RoomAdmission>('/api/server/continue', { method: 'POST', body: { teamCode } });
+
 export const lookupRoomApi = (serverId: string, serverPassword: string) =>
   request<{ colors: string[]; teamNames: string[] }>('/api/server/lookup', {
     method: 'POST',

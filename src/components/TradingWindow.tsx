@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowLeftRight, Check, CheckCheck, Inbox, LockKeyhole } from 'lucide-react';
 import { emitCloseTrading, emitFinishTrading, emitRespondTrade } from '../hooks/useAuctionSocket';
 import { roleName } from '../lib/auction';
@@ -236,7 +237,14 @@ export function TradingWindow() {
             {auctionSettings.rankingMode === 'lineup' ? 'XI review' : 'Final rankings'} next
           </p>
         </div>
-        {(host || canTrade) && <FinishButton host={host} remaining={active.length} />}
+        <div className="row actions">
+          {!host && (
+            <Link className="text-link" to="/auction/squad">
+              Edit playing XI
+            </Link>
+          )}
+          {(host || canTrade) && <FinishButton host={host} remaining={active.length} />}
+        </div>
       </div>
       <div className="trade-columns">
         <div>

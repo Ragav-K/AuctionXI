@@ -163,6 +163,7 @@ export interface AuctionResolution {
 
 export interface RoomAdmission extends ServerState {
   token: string;
+  teamCode?: string;
   teamId?: string;
 }
 

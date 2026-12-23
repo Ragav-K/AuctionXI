@@ -5,6 +5,7 @@ import { Home, Rules } from './components/Home';
 import { PublicPlayers } from './components/PlayerPool';
 import { CreateAuction } from './components/CreateAuction';
 import { JoinAuction } from './components/JoinAuction';
+import { ContinueAuction } from './components/ContinueAuction';
 import { AuctionRoom } from './components/AuctionRoom';
 import { warmupServer } from './services/api';
 import { useAuctionStore } from './store/auctionStore';
@@ -28,6 +29,7 @@ function Pages() {
       <Route path="/" element={<Home />} />
       <Route path="/create" element={<CreateAuction />} />
       <Route path="/join" element={<JoinAuction />} />
+      <Route path="/continue" element={<ContinueAuction />} />
       <Route path="/players" element={<PublicPlayers />} />
       <Route path="/rules" element={<Rules />} />
       <Route path="*" element={<Navigate to="/" replace />} />

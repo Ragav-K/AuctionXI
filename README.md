@@ -41,10 +41,10 @@ When the last sale fills every eligible squad, the room opens **Trades** automat
 
 ## Play and rank
 
-**My squad** lets an owner move a purchase into any of 11 slots. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A live bid button stays accessible while editing. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves. Owners can edit during bidding and XI review. Positions stay fixed during trades.
+Owners can edit their playing XI from **My squad** or their own row in **Standings** during bidding, trading and XI review, including after opting out while trading is still open. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A trade replaces the outgoing player in their current position when accepted. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves.
 
-- **Total points** adds each purchased player's AI Peak. This is the default.
-- **AI Playing XI** requires squads of at least 11. Each starter earns `peak × (0.5 + 0.5 × fit / 100)`. Empty positions and reserves earn zero. The server sums before rounding to two decimals. After sales close, owners get a final opportunity to rearrange their XI until the host selects **Lock rankings**.
+- **Total points** adds each purchased player's AI Peak. This is the default. Lineups lock automatically when final results appear.
+- **AI Playing XI** requires squads of at least 11. Each starter earns `peak × (0.5 + 0.5 × fit / 100)`. Empty positions and reserves earn zero. The server sums before rounding to two decimals. After review, the host selects **Lock rankings** to freeze all lineups and scores.
 
 Teams with the same score in the selected mode share a rank. All eligible teams tied for first are joint winners. If two teams share first, the next team places third. The final standings show every rank, total points and each squad. XI rooms also show the position-adjusted score.
 
@@ -57,6 +57,10 @@ The offline model learns from Player of the Match awards, evaluates each individ
 To replace a player image locally, [add a portrait file](src/portraits/README.md) and rebuild the frontend. There is no need to retrain the model.
 
 ## Room access and deployment
+
+Each new team gets a private team code when it joins. Copy it or save a screenshot. The key icon in the room header shows it again. On another device open **Continue auction** and enter the entire code, including the six-character room prefix. This restores the existing team, purchases, lineup and current room phase without taking a new slot. It also works after bidding begins.
+
+The shared room code is for new teams. Keep the longer team code private because anyone who has it can act as that team. Closing a tab does not pause the auction or invalidate a saved code. Removing a team invalidates its code and sessions. The host does not get a team code.
 
 The room lookup returns taken team names and colours after password verification. The join screen refreshes this list while owners choose a name. Creating or joining issues a private token scoped to a room and role. That tab can reconnect after a refresh. Exit offers a return link until the tab closes or the user enters another room. Use fresh rooms for the new catalogue. Older authenticated rooms preserve their original player IDs and pool.
 

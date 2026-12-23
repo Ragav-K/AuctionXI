@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CirclePlay,
   Gavel,
+  KeyRound,
   Users,
   Trophy,
   Sparkles,
@@ -42,6 +43,9 @@ export function Home() {
                 Join auction
               </Link>
             </div>
+            <Link className="text-link resume" to="/continue">
+              <KeyRound size={18} /> Continue auction <ArrowRight size={17} />
+            </Link>
             {roomError && <p role="alert">{roomError}</p>}
             {recentRoom && (
               <button className="text-link resume" onClick={resumeRoom}>
@@ -117,7 +121,7 @@ export function Rules() {
     [
       Trophy,
       'Decide the winner',
-      'Total points adds every player’s AI Peak. AI Playing XI counts only the eleven starters. Each earns half their rating plus the other half scaled by position fit. Teams with the same score share a rank. Everyone tied for first wins. In XI mode you can adjust your order until the host locks the results.',
+      'Total points adds every player’s AI Peak. AI Playing XI counts only the eleven starters. Each earns half their rating plus the other half scaled by position fit. Teams with the same score share a rank. Everyone tied for first wins. You can edit your XI during trading and review. Once rankings are locked, all lineups are final.',
     ],
   ] as const;
   return (

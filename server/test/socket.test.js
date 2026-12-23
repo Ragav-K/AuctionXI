@@ -236,7 +236,7 @@ test('removing a winning team evicts all its tabs, revokes rejoin and restarts t
   assert.equal(server().currentAuction.auctionStatus, 'ended');
 });
 
-test('only the owning session can edit a lineup, and only the host can lock it after review', async (t) => {
+test('owners can edit during review but the server rejects changes once the host locks rankings', async (t) => {
   const { client, host, team, server } = fixture(t, false);
   server().auctionSettings.rankingMode = 'lineup';
   server().auctionRules.playersPerTeam = 11;
@@ -267,9 +267,14 @@ test('only the owning session can edit a lineup, and only the host can lock it a
   assert.equal(server().status, 'lineup');
   await auctioneer.send('finalizeLineups', { serverId });
   assert.equal(server().status, 'finished');
-  await bidder.send('setLineup', { serverId, lineup: lineup.reverse() });
+  await bidder.send('setLineup', { serverId, lineup: previous, previous: lineup });
   assert.equal(bidder.received.at(-1).event, 'serverError');
-  assert.equal(server().teams[0].lineup[10], round.playerId);
+  assert.match(bidder.received.at(-1).payload.message, /rankings are locked/i);
+  assert.equal(server().status, 'finished');
+  assert.deepEqual(server().teams[0].lineup, lineup);
+  const update = auctioneer.received.at(-1);
+  assert.equal(update.event, 'serverUpdate');
+  assert.deepEqual(update.payload.teams.find((team) => team.id === 'red').lineup, lineup);
 });
 
 test('concurrent decisions and stale actions cannot charge a team twice or start a bid on another player', async (t) => {

@@ -65,7 +65,8 @@ test('the last full squad opens trading even with ten extra players, and teams c
   await assert.rejects(bid('red'), /No active player/);
   await assert.rejects(finishAuction(serverId), /not live/);
   await assert.rejects(removeTeam(serverId, 'blue'), /after bidding/);
-  await assert.rejects(setLineup({ serverId, teamId: 'red', lineup: state().teams[0].lineup }), /only be edited/);
+  await setLineup({ serverId, teamId: 'red', lineup: [...Array(10).fill(null), 'keeper'] });
+  assert.equal(state().teams[0].lineup[10], 'keeper');
   await assert.rejects(finalizeLineups(serverId), /review is not active/);
   await finishTrading({ serverId, teamId: 'red' });
   assert.equal(state().status, 'finished');
@@ -377,7 +378,7 @@ test('removing a losing bidder keeps the highest bid and releases prior purchase
   await assert.rejects(removeTeam(serverId, 'blue'), /after bidding/);
 });
 
-test('lineup changes preserve positions through sales, bench reserves and lock after the last purchase', async (t) => {
+test('lineup changes preserve positions through sales and reserve swaps stop when rankings lock', async (t) => {
   const pool = [
     player('keeper', 'Wicketkeeper-Batsman'),
     ...Array.from({ length: 10 }, (_, i) => player('bat' + i)),
@@ -414,11 +415,15 @@ test('lineup changes preserve positions through sales, bench reserves and lock a
   await change(selected);
   await finalizeLineups(serverId);
   assert.equal(state().status, 'finished');
-  await assert.rejects(change(team.lineup), /can only be edited/);
   const [final] = publicServer(ServerModel.hydrate(state())).teams;
   assert.deepEqual(final.lineup, selected);
   assert.equal(final.totalPoints, 979);
   assert.equal(final.lineupPoints, 882.67);
+  await assert.rejects(change(team.lineup), /rankings are locked/i);
+  assert.equal(state().status, 'finished');
+  assert.deepEqual(state().teams[0].lineup, selected);
+  assert.equal(state().teams[0].lineupPoints, 882.67);
+  assert.equal(state().teams[0].totalPoints, 979);
 });
 
 test('ranking uses the selected scoring mode and recomputes peaks and fit from the owned players', (t) => {
