@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyBid, createServer, finalizeLineups, finishAuction, previewAuctionPlayerPool, removeTeam,
+  applyBid, closeTrading, createServer, finalizeLineups, finishAuction, finishTrading,
+  previewAuctionPlayerPool, removeTeam,
   resolveCurrentPlayer, selectAuctionPlayer, setLineup, settleCurrentPlayer,
 } from '../controllers/serverController.js';
 import { ServerModel } from '../models/Server.js';
@@ -43,7 +44,7 @@ function room(t, {
   };
 }
 
-test('the final legal squad closes the auction even with ten extra players', async (t) => {
+test('the last full squad opens trading even with ten extra players, and teams can skip trading', async (t) => {
   const pool = [player('keeper', 'Wicketkeeper-Batsman'), player('bat', 'Wicketkeeper-Batsman')];
   for (let i = 0; i < 10; i++) pool.push(player('extra' + i));
   const { start, bid, sell, state } = room(t, { pool });
@@ -57,9 +58,18 @@ test('the final legal squad closes the auction even with ten extra players', asy
   await assert.rejects(bid('red'), /squad is full/);
   await bid('blue');
   await sell();
-  assert.equal(state().status, 'finished');
+  assert.equal(state().status, 'trading');
+  assert.deepEqual(state().trading, { finishedTeamIds: [], offers: [] });
   assert.equal((await roomPlayers(state())).filter((p) => p.status === 'available').length, 10);
   await assert.rejects(start('extra0'), /ended/);
+  await assert.rejects(bid('red'), /No active player/);
+  await assert.rejects(finishAuction(serverId), /not live/);
+  await assert.rejects(removeTeam(serverId, 'blue'), /after bidding/);
+  await assert.rejects(setLineup({ serverId, teamId: 'red', lineup: state().teams[0].lineup }), /only be edited/);
+  await assert.rejects(finalizeLineups(serverId), /review is not active/);
+  await finishTrading({ serverId, teamId: 'red' });
+  assert.equal(state().status, 'finished');
+  await assert.rejects(closeTrading(serverId), /not open/);
 });
 
 test('a second keeper needs a batsman slot and an over-limit bid cannot eliminate a team', async (t) => {
@@ -268,7 +278,9 @@ test('two teams finishing on 396 points share first place regardless of purse an
     }));
   });
   state().status = 'live';
-  const { teams } = publicServer(await finishAuction(serverId));
+  await finishAuction(serverId);
+  assert.equal(state().status, 'trading');
+  const { teams } = publicServer(await closeTrading(serverId));
   assert.deepEqual(teams.map(({ name, rank, totalPoints }) => [name, rank, totalPoints]), [
     ['A', 1, 396], ['B', 1, 396], ['C', 3, 395],
   ]);

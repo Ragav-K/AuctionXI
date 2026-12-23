@@ -278,6 +278,58 @@ test('removing the previous winner clears the result and returns only its player
   assert.equal(state().lastResolution, null);
 });
 
+test('a trade updates the directory even though both squads are still full', () => {
+  enterRoom();
+  const owned = (p: Player, owner: Team) => ({
+    ...p,
+    status: 'sold' as const,
+    soldTo: owner,
+    currentTeam: owner.name,
+  });
+  const snapshot: ServerState = {
+    ...room,
+    status: 'trading',
+    trading: { finishedTeamIds: [], offers: [] },
+    teams: [
+      { ...a, players: [owned(first, a)] },
+      { ...b, players: [owned(next, b)] },
+    ],
+  };
+  const offer = {
+    id: 'swap',
+    fromTeamId: a.id,
+    toTeamId: b.id,
+    offeredPlayerId: first.id,
+    requestedPlayerId: next.id,
+  };
+  state().handleServerUpdate(snapshot);
+  state().setTradeOffers([{ ...offer, status: 'pending' }]);
+  state().handleServerUpdate(snapshot);
+  assert.equal(state().tradeOffers.length, 1);
+  assert.deepEqual(
+    state().playerPool.map((p) => p.soldTo?.id),
+    [a.id, b.id]
+  );
+  state().handleServerUpdate({
+    ...snapshot,
+    teams: [
+      { ...b, players: [owned(first, b)] },
+      { ...a, players: [owned(next, a)] },
+    ],
+    trading: { finishedTeamIds: [], offers: [{ ...offer, status: 'accepted' }] },
+  });
+  assert.deepEqual(
+    state().playerPool.map((p) => p.soldTo?.id),
+    [b.id, a.id]
+  );
+  assert.equal(state().trading.offers[0].status, 'accepted');
+  assert.doesNotMatch(storage.get('auctionxi-store') ?? '', /offeredPlayerId/);
+  state().handleServerUpdate({ ...snapshot, status: 'lineup' });
+  assert.deepEqual(state().tradeOffers, []);
+  state().clearState();
+  assert.equal(state().trading, null);
+});
+
 test('server batting order survives review, room re-entry and final rankings', () => {
   enterRoom();
   const lineup = place(bestXI([]), first.id, 10);

@@ -5,15 +5,16 @@ import { money, standingsFor } from '../lib/auction';
 import { MySquadCard } from './MySquadCard';
 import { RemoveTeamButton } from './RemoveTeamButton';
 import { Portrait } from './shared';
+import { TradeHistory } from './TradingWindow';
 
 export function LeaderboardPanel() {
-  const { teams, user, auctionSettings: settings, status } = useAuctionStore();
+  const { teams, user, auctionSettings: settings, status, secretBid } = useAuctionStore();
   const [open, setOpen] = useState('');
   const final = status === 'finished',
     xi = settings.rankingMode === 'lineup';
   const { ranked, winners } = standingsFor(teams, settings.rankingMode);
   const joint = winners.length > 1;
-  const canRemove = user?.role === 'host' && (status === 'live' || status === 'waiting');
+  const canRemove = !secretBid && user?.role === 'host' && (status === 'live' || status === 'waiting');
   return (
     <section className="standings">
       <div className="row spread">
@@ -127,6 +128,7 @@ export function LeaderboardPanel() {
         ))}
         {!teams.length && <p className="empty">No teams in this room.</p>}
       </div>
+      <TradeHistory />
     </section>
   );
 }

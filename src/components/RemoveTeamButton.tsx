@@ -4,7 +4,7 @@ import { useAuctionStore } from '../store/auctionStore';
 
 export function RemoveTeamButton({ teamId, teamName }: { teamId: string; teamName: string }) {
   const canRemove = useAuctionStore(
-    (state) => state.user?.role === 'host' && (state.status === 'waiting' || state.status === 'live')
+    (state) => !state.secretBid && state.user?.role === 'host' && (state.status === 'waiting' || state.status === 'live')
   );
   const connected = useAuctionStore((state) => state.socketConnected);
   const [confirming, setConfirming] = useState(false);

@@ -280,9 +280,9 @@ small,
 }
 .cover {
   background:
-    linear-gradient(90deg, #040d1dd9, transparent 72%),
-    linear-gradient(transparent 70%, var(--bg)),
-    url('/cover.webp') center 40% / cover;
+    linear-gradient(90deg, #040d1dd9, #040d1d85 34%, transparent 55%),
+    linear-gradient(transparent min(70%, 34vw), var(--bg) min(100%, 50vw)),
+    url('/cover.webp') right top / 100% auto no-repeat;
 }
 .cover-inner {
   min-height: clamp(530px, 68svh, 830px);
@@ -597,6 +597,24 @@ input[type='checkbox'] {
   margin-left: auto;
   background: var(--surface);
 }
+.taken-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 145px;
+  overflow-y: auto;
+}
+.taken-teams li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  background: #17263c;
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .palette {
   display: flex;
   justify-content: space-between;
@@ -626,9 +644,6 @@ input[type='checkbox'] {
   height: 30px;
 }
 @media (max-width: 950px) {
-  .cover {
-    background-position: 58% center;
-  }
   .feature-strip a {
     gap: 12px;
     padding: 24px 14px;
@@ -673,14 +688,13 @@ input[type='checkbox'] {
   }
   .cover {
     background:
-      linear-gradient(0deg, var(--bg) 4%, #060e1ddd 27%, transparent 67%),
-      linear-gradient(90deg, #050d1d99, transparent 87%),
-      url('/cover.webp') 76% top/auto 85% no-repeat;
+      linear-gradient(transparent 32vw, var(--bg) 82vw),
+      url('/cover.webp') right top / 165% auto no-repeat;
   }
   .cover-inner {
     justify-content: flex-end;
     min-height: clamp(525px, 73svh, 710px);
-    padding: 166px 0 22px;
+    padding: 51vw 0 22px;
   }
   .cover h1 {
     font-size: clamp(72px, 17vw, 96px);

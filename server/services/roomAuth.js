@@ -49,9 +49,22 @@ export const publicServer = (server) => {
   const snapshot = server.toObject({ getters: true, virtuals: true });
   const { serverId, status, auctionSettings, auctionRules, currentAuction } = snapshot;
   delete auctionSettings.serverPassword;
+  // Never send sealed amounts or individual passes in public HTTP/socket snapshots.
+  if (currentAuction?.secretBid) {
+    const { id, eligibleTeamIds, responses } = currentAuction.secretBid;
+    currentAuction.secretBid = { id, eligibleTeamIds, responseCount: responses.length };
+  }
   auctionSettings.noTeamLimit ??= (auctionRules?.teams ?? auctionSettings.teamCount ?? auctionSettings.maxTeams) === 0;
   if (currentAuction?.auctionStatus === 'running' && currentAuction.endsAt) {
     currentAuction.timer = Math.max(0, Math.ceil((new Date(currentAuction.endsAt).getTime() - Date.now()) / 1000));
   }
-  return { serverId, status, auctionSettings, auctionRules, teams: rankedTeams(snapshot), currentAuction };
+  const state = { serverId, status, auctionSettings, auctionRules, teams: rankedTeams(snapshot), currentAuction };
+  // Open and unsuccessful offers belong only to the two negotiating teams.
+  if (snapshot.trading) {
+    state.trading = {
+      finishedTeamIds: snapshot.trading.finishedTeamIds,
+      offers: snapshot.trading.offers.filter((offer) => offer.status === 'accepted'),
+    };
+  }
+  return state;
 };

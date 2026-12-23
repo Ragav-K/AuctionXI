@@ -118,6 +118,7 @@ export interface AuctionBid {
 }
 
 export interface CurrentAuction {
+  secretBid?: { id: string; eligibleTeamIds: string[]; responseCount: number };
   currentPlayer: Player | null;
   currentBid: number;
   basePrice: number;
@@ -127,9 +128,24 @@ export interface CurrentAuction {
   auctionStatus: AuctionStatus;
 }
 
+export interface TradeOffer {
+  id: string;
+  fromTeamId: string;
+  toTeamId: string;
+  offeredPlayerId: string;
+  requestedPlayerId: string;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
+}
+
+export interface TradingState {
+  finishedTeamIds: string[];
+  offers: TradeOffer[];
+}
+
 export interface ServerState {
   serverId: string;
-  status: 'waiting' | 'live' | 'lineup' | 'finished';
+  status: 'waiting' | 'live' | 'trading' | 'lineup' | 'finished';
+  trading?: TradingState;
   auctionSettings: AuctionSettings;
   auctionRules?: AuctionRules;
   teams: Team[];

@@ -28,9 +28,20 @@ In two terminals run `npm --prefix server run dev` and `npm run dev`. Open [Auct
 4. Search **Players**, choose any role and select a profile. Prices use crores, with precision to one lakh. The minimum base is ₹0.01 Cr. The minimum raise is ₹0.10 Cr. The server checks budget, role and overseas limits.
 5. Timed rounds close 30 seconds after the last bid. Hosts can close early or choose manual rounds at setup. Players with no bids remain available. Between rounds, the host can finish sales. They also close when no team can make a legal purchase.
 
+At 10% of the starting purse (₹10 Cr for ₹100 Cr), the first public bid at or above the threshold opens **Secret bidding**. Each eligible owner, including the leader, can submit one higher amount in whole lakhs or pass. The public bid stays binding. The highest amount wins, with equal offers settled in submission order. This phase lasts up to 30 seconds even in manual rooms and ends as soon as all eligible teams respond.
+
+## Trade players
+
+When the last sale fills every eligible squad, the room opens **Trades** automatically. Trading requires at least two eligible teams. A room that ends with incomplete squads skips this step.
+
+1. Choose a partner, a player to give and a player to receive. The preview shows your score with the incoming player in the outgoing player's position. Swaps must preserve both squads' roles, wicketkeeper and overseas limits.
+2. Send the offer. Only the two owners see it. You can withdraw a pending offer, and the recipient can decline or accept. Each team can have up to ten outgoing offers at once.
+3. Acceptance immediately swaps both players, including their XI or reserve places. The original purchase prices stay with the players and neither purse changes. The server updates scores and expires conflicting offers. Everyone can see the latest 50 completed swaps in Standings.
+4. Select **Finish trading** to opt out and expire your open offers. This is final. When fewer than two teams are still trading, the room advances to final rankings or XI review. The auctioneer can also **Close trading** for everyone, for example if an owner disconnects.
+
 ## Play and rank
 
-**My squad** lets an owner move a purchase into any of 11 slots. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A live bid button stays accessible while editing. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves. It saves the resulting order and the owner can keep editing until rankings lock.
+**My squad** lets an owner move a purchase into any of 11 slots. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A live bid button stays accessible while editing. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves. Owners can edit during bidding and XI review. Positions stay fixed during trades.
 
 - **Total points** adds each purchased player's AI Peak. This is the default.
 - **AI Playing XI** requires squads of at least 11. Each starter earns `peak × (0.5 + 0.5 × fit / 100)`. Empty positions and reserves earn zero. The server sums before rounding to two decimals. After sales close, owners get a final opportunity to rearrange their XI until the host selects **Lock rankings**.
@@ -47,7 +58,7 @@ To replace a player image locally, [add a portrait file](src/portraits/README.md
 
 ## Room access and deployment
 
-The room lookup endpoint returns only occupied colours after password verification. Creating or joining issues a private token scoped to a room and role. That tab can reconnect after a refresh. Exit offers a return link until the tab closes or the user enters another room. Use fresh rooms for the new catalogue. Older authenticated rooms preserve their original player IDs and pool.
+The room lookup returns taken team names and colours after password verification. The join screen refreshes this list while owners choose a name. Creating or joining issues a private token scoped to a room and role. That tab can reconnect after a refresh. Exit offers a return link until the tab closes or the user enters another room. Use fresh rooms for the new catalogue. Older authenticated rooms preserve their original player IDs and pool.
 
 Deploy the client and server together. The live event queue and timers are local to the backend process. Run a single server instance unless you add distributed coordination. The server sends the catalogue on room entry and then broadcasts auction and squad changes.
 

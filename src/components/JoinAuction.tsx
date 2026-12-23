@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { Field, FormPage } from './shared';
 import { useAuctionStore } from '../store/auctionStore';
@@ -8,10 +8,41 @@ const colors = ['#2879ff', '#ff4659', '#ffb71b', '#925cff', '#29d4ae', '#fd79c6'
 export function JoinAuction() {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
-  const [taken, setTaken] = useState<string[] | null>(null);
+  const [taken, setTaken] = useState<Awaited<ReturnType<typeof lookupRoomApi>> | null>(null);
+  const [teamName, setTeamName] = useState('');
   const [color, setColor] = useState(colors[0]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const choosing = !!taken;
+  const names = taken?.teamNames ?? [];
+  const occupied = new Set(taken?.colors.map((c) => c.toLowerCase()));
+  const duplicate = names.some((name) => name.toLowerCase() === teamName.trim().toLowerCase());
+  const colorTaken = occupied.has(color);
+
+  useEffect(() => {
+    if (!choosing) return;
+    let active = true;
+    let refreshing = false;
+    async function refresh() {
+      if (document.hidden || refreshing) return;
+      refreshing = true;
+      try {
+        const room = await lookupRoomApi(code, password);
+        if (active) setTaken(room);
+      } catch {
+        // Keep the last list on a missed refresh. Join checks availability again.
+      } finally {
+        refreshing = false;
+      }
+    }
+    const timer = window.setInterval(refresh, 4000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [choosing, code, password]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -22,38 +53,34 @@ export function JoinAuction() {
     try {
       if (!taken) {
         const room = await lookupRoomApi(code, password);
-        const used = room.colors.map((c) => c.toLowerCase());
-        const occupied = new Set(used);
+        const occupied = new Set(room.colors.map((c) => c.toLowerCase()));
         // Also offer an unused default once the eight preset colours run out.
         let next = colors.find((c) => !occupied.has(c));
         for (let i = 0; !next && i < 0x1000000; i++) {
           const candidate = '#' + ((0x508bab + 0x9e3779 * i) % 0x1000000).toString(16).padStart(6, '0');
           if (!occupied.has(candidate)) next = candidate;
         }
-        setTaken(used);
+        setTaken(room);
         setColor(next ?? colors[0]);
         return;
       }
-      const ownerName = String(form.get('owner')).trim(),
-        teamName = String(form.get('team')).trim();
-      if (!ownerName || !teamName) throw new Error('Enter both names.');
-      if (taken.includes(color)) throw new Error('This colour is already in use.');
+      const ownerName = String(form.get('owner')).trim();
+      if (!ownerName || !teamName.trim()) throw new Error('Enter both names.');
+      if (duplicate || colorTaken) return;
       const server = await joinServerApi({
         serverId: code,
         serverPassword: password,
         ownerName,
-        teamName,
+        teamName: teamName.trim(),
         color,
       });
-      useAuctionStore
-        .getState()
-        .enterRoom(server, {
-          role: 'participant',
-          name: ownerName,
-          teamName,
-          color,
-          teamId: server.teamId,
-        });
+      useAuctionStore.getState().enterRoom(server, {
+        role: 'participant',
+        name: ownerName,
+        teamName: teamName.trim(),
+        color,
+        teamId: server.teamId,
+      });
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to join.');
     } finally {
@@ -68,6 +95,7 @@ export function JoinAuction() {
         taken
           ? () => {
               setTaken(null);
+              setTeamName('');
               setError('');
             }
           : undefined
@@ -77,7 +105,36 @@ export function JoinAuction() {
         {taken ? (
           <div className="fields">
             <Field label="Your name" name="owner" required maxLength={36} placeholder="Team owner" />
-            <Field label="Team name" name="team" required maxLength={36} placeholder="Your franchise" />
+            <div>
+              <Field
+                label="Team name"
+                name="team"
+                required
+                maxLength={36}
+                placeholder="Your franchise"
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                aria-invalid={duplicate}
+              />
+              {duplicate && (
+                <p className="note warn" role="status">
+                  Team name taken. Choose another name.
+                </p>
+              )}
+              <p className="note">
+                {names.length ? 'Team names already taken' : 'No team names taken yet.'}
+              </p>
+              {names.length > 0 && (
+                <ul className="taken-teams" aria-label="Team names already taken">
+                  {names.map((name, i) => (
+                    <li key={name}>
+                      <i className="team-color" style={{ backgroundColor: taken.colors[i] }} />
+                      {name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <fieldset>
               <legend>Team colour</legend>
               <div className="palette">
@@ -88,7 +145,7 @@ export function JoinAuction() {
                     style={{ background: c }}
                     aria-label={'Select ' + c}
                     aria-pressed={c === color}
-                    disabled={taken.includes(c)}
+                    disabled={occupied.has(c)}
                     onClick={() => {
                       setColor(c);
                       setError('');
@@ -102,6 +159,11 @@ export function JoinAuction() {
                 <input type="color" value={color} onChange={(e) => setColor(e.target.value)} /> Custom
                 colour <b>{color.toUpperCase()}</b>
               </label>
+              {colorTaken && (
+                <p className="note warn" role="status">
+                  This colour is taken. Choose another.
+                </p>
+              )}
             </fieldset>
           </div>
         ) : (
@@ -128,7 +190,7 @@ export function JoinAuction() {
           </div>
         )}
         {error && <p role="alert">{error}</p>}
-        <button className="primary full" disabled={loading}>
+        <button className="primary full" disabled={loading || duplicate || colorTaken}>
           {loading ? 'Connecting…' : taken ? 'Enter lobby' : 'Find room'} <ArrowRight />
         </button>
       </form>

@@ -13,6 +13,8 @@ import type {
   AuctionRules,
   RoleRules,
   RoomAdmission,
+  TradeOffer,
+  TradingState,
 } from '../types/auction';
 
 const defaultSettings: AuctionSettings = {
@@ -42,6 +44,8 @@ const defaultSettings: AuctionSettings = {
 const DEFAULT_TIMER = 30;
 
 const defaultAuctionFields = {
+  secretBid: null,
+  secretResponse: null,
   currentPlayer: null as Player | null,
   basePrice: 0,
   currentBid: 0,
@@ -90,6 +94,7 @@ const normalizePlayer = (player: Player | (Player & { _id?: string })) => ({
 });
 
 const mapAuctionFields = (auction?: CurrentAuction | null) => ({
+  secretBid: auction?.secretBid ?? null,
   currentPlayer: auction?.currentPlayer ? normalizePlayer(auction.currentPlayer) : null,
   basePrice: auction?.basePrice ?? auction?.currentPlayer?.basePrice ?? 0,
   currentBid: auction?.currentBid ?? 0,
@@ -144,6 +149,7 @@ const mapServerToState = (server: ServerState) => {
   return {
     serverId: server.serverId,
     status: server.status,
+    trading: server.trading ?? null,
     auctionSettings: normalizedSettings,
     auctionRules: auctionRules ?? null,
     teams: (server.teams ?? []).map(normalizeTeam),
@@ -161,6 +167,11 @@ interface AuctionStore {
   serverId: string | null;
   roomId: string | null;
   status: 'idle' | ServerState['status'];
+  trading: TradingState | null;
+  tradeOffers: TradeOffer[];
+  secretBid: CurrentAuction['secretBid'] | null;
+  secretResponse: { amount: number | null } | null;
+  setTradeOffers: (offers: TradeOffer[]) => void;
   auctionSettings: AuctionSettings;
   auctionRules: AuctionRules | null;
   teams: Team[];
@@ -197,6 +208,8 @@ export const useAuctionStore = create<AuctionStore>()(
       serverId: null,
       roomId: null,
       status: 'idle',
+      trading: null,
+      tradeOffers: [],
       auctionSettings: defaultSettings,
       auctionRules: null,
       teams: [],
@@ -213,6 +226,8 @@ export const useAuctionStore = create<AuctionStore>()(
         set(() => ({
           roomId: server.serverId,
           ...mapServerToState(server),
+          tradeOffers: [],
+          secretResponse: null,
           playerPool: (server.playerPool ?? []).map(normalizePlayer),
           token: server.token,
           user,
@@ -240,11 +255,15 @@ export const useAuctionStore = create<AuctionStore>()(
           const mapped = mapServerToState(server);
           // Room updates send the catalogue once. Derive availability from team ownership.
           const pool = server.playerPool?.map(normalizePlayer) ?? state.playerPool;
-          const previous = new Map(state.teams.map((t) => [t.id, t.players.length]));
+          // A swap changes ownership without changing either squad's size.
+          const previous = new Map(state.teams.map((t) => [t.id, t.players]));
           const refreshPool =
             server.playerPool ||
             previous.size !== mapped.teams.length ||
-            mapped.teams.some((t) => previous.get(t.id) !== t.players.length);
+            mapped.teams.some((t) => {
+              const old = previous.get(t.id);
+              return old?.length !== t.players.length || t.players.some((p, i) => p.id !== old[i].id);
+            });
           const sold =
             refreshPool &&
             new Map(
@@ -253,6 +272,8 @@ export const useAuctionStore = create<AuctionStore>()(
           const winner = state.lastResolution?.winner;
           return {
             ...mapped,
+            secretResponse: mapped.secretBid?.id === state.secretBid?.id ? state.secretResponse : null,
+            tradeOffers: mapped.status === 'trading' ? state.tradeOffers : [],
             playerPool: sold
               ? pool.map(
                   (player) =>
@@ -272,7 +293,10 @@ export const useAuctionStore = create<AuctionStore>()(
               mapped.currentPlayer || (winner && !mapped.teams.some((t) => t.id === winner.id))
                 ? null
                 : state.lastResolution,
-            roomError: mapped.currentPlayer?.id !== state.currentPlayer?.id ? null : state.roomError,
+            roomError:
+              mapped.status !== state.status || mapped.currentPlayer?.id !== state.currentPlayer?.id
+                ? null
+                : state.roomError,
           };
         }),
 
@@ -284,10 +308,12 @@ export const useAuctionStore = create<AuctionStore>()(
       handleAuctionEnded: ({ currentAuction, resolution }) =>
         set(() => ({
           ...mapAuctionFields(currentAuction),
+          secretResponse: null,
           lastResolution: resolution ?? null,
         })),
 
       setRoomError: (roomError) => set({ roomError }),
+      setTradeOffers: (tradeOffers) => set({ tradeOffers }),
 
       setSocketConnected: (connected) =>
         set(() => ({
@@ -302,6 +328,8 @@ export const useAuctionStore = create<AuctionStore>()(
           serverId: null,
           roomId: null,
           status: 'idle',
+          trading: null,
+          tradeOffers: [],
           auctionSettings: defaultSettings,
           auctionRules: null,
           teams: [],

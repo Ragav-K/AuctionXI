@@ -27,7 +27,7 @@ const requireSession = async (req, res, next) => {
   }
 };
 
-// The team setup form needs occupied colours, never the room or its credentials.
+// Team setup only needs the names and colours, never owner or session details.
 router.post('/lookup', async (req, res, next) => {
   try {
     const { serverId, serverPassword } = req.body ?? {};
@@ -45,7 +45,10 @@ router.post('/lookup', async (req, res, next) => {
     if (server.status !== 'waiting') {
       return res.status(409).json({ message: 'The auction has already started.' });
     }
-    return res.json({ colors: server.teams.map((team) => team.color) });
+    return res.json({
+      colors: server.teams.map((team) => team.color),
+      teamNames: server.teams.map((team) => team.name),
+    });
   } catch (error) {
     return next(error);
   }

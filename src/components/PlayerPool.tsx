@@ -119,7 +119,7 @@ function Profile({
       <div className="profile-body">
         {player.status === 'sold' ? (
           <p className="sold-label">
-            Sold to {player.currentTeam} · {money(player.soldPrice ?? 0)}
+            Current team · {player.currentTeam} · Bought for {money(player.soldPrice ?? 0)}
           </p>
         ) : isPublic ? (
           <Link className="primary full" to="/create">

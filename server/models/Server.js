@@ -70,9 +70,16 @@ const bidEntrySchema = new mongoose.Schema(
   { _id: false }
 );
 
+const secretBidSchema = new mongoose.Schema({
+  id: { type: String, required: true },
+  eligibleTeamIds: [String],
+  responses: [{ _id: false, teamId: String, amount: { type: Number, default: null } }],
+}, { _id: false });
+
 const currentAuctionSchema = new mongoose.Schema(
   {
     currentPlayer: playerSchema,
+    secretBid: secretBidSchema,
     currentBid: {
       type: Number,
       default: 0,
@@ -111,6 +118,30 @@ const roomSessionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const tradeOfferSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    fromTeamId: { type: String, required: true },
+    toTeamId: { type: String, required: true },
+    offeredPlayerId: { type: String, required: true },
+    requestedPlayerId: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'accepted', 'declined', 'withdrawn', 'expired'],
+      default: 'pending',
+    },
+  },
+  { _id: false }
+);
+
+const tradingSchema = new mongoose.Schema(
+  {
+    finishedTeamIds: [String],
+    offers: [tradeOfferSchema],
+  },
+  { _id: false }
+);
+
 const serverSchema = new mongoose.Schema(
   {
     serverId: { type: String, unique: true },
@@ -118,10 +149,11 @@ const serverSchema = new mongoose.Schema(
     roomSessions: { type: [roomSessionSchema], default: [] },
     status: {
       type: String,
-      enum: ['waiting', 'live', 'lineup', 'finished'],
+      enum: ['waiting', 'live', 'trading', 'lineup', 'finished'],
       default: 'waiting',
     },
     auctionSettings: auctionSettingsSchema,
+    trading: tradingSchema,
     teams: { type: [teamSchema], default: [] },
     // Only populated by legacy rooms that embedded the catalogue and sale history.
     playerPool: { type: [playerSchema], default: undefined },

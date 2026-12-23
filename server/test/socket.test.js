@@ -291,3 +291,144 @@ test('concurrent decisions and stale actions cannot charge a team twice or start
   assert.equal(bidder.received.at(-1).event, 'serverError');
   assert.equal(server().currentAuction.currentBid, 1);
 });
+
+const latest = (client, event) => client.received.findLast((entry) => entry.event === event)?.payload;
+
+test('secret bidding switches at 10%, keeps bids private and resolves on responses or timeout', async (t) => {
+  const advance = fakeClock(t);
+  const { client, host, team, server } = fixture(t, false);
+  server().auctionSettings.budget = 100;
+  server().teams.forEach((entry) => { entry.budget = 100; });
+  const blueSession = { serverId, token: issueSession(server(), 'participant', 'blue') };
+  const [auctioneer, red, blue] = [client(), client(), client()];
+  await auctioneer.send('joinServer', host);
+  await red.send('joinServer', team);
+  await blue.send('joinServer', blueSession);
+  await auctioneer.send('initAuction', { ...round, basePrice: 1 });
+  await blue.send('placeBid', { ...round, amount: 9.9 });
+  assert.equal(server().currentAuction.secretBid, undefined);
+  await red.send('placeBid', { ...round, amount: 10 });
+  const roundId = latest(blue, 'serverUpdate').currentAuction.secretBid.id;
+  await auctioneer.send('sellPlayer', round);
+  assert.match(latest(auctioneer, 'serverError').message, /secret bidding/);
+  await blue.send('secretBid', { ...round, roundId, amount: 12.34 });
+  assert.doesNotMatch(JSON.stringify([...auctioneer.received, ...red.received]), /12\.34/);
+  await blue.send('rejoinRoom', blueSession);
+  assert.equal(latest(blue, 'secretReceipt').amount, 12.34);
+  await blue.send('secretBid', { ...round, roundId, amount: 15 });
+  assert.match(latest(blue, 'serverError').message, /locked/);
+  await red.send('secretBid', { ...round, roundId, amount: 11 });
+  assert.equal(server().teams[1].players[0].soldPrice, 12.34);
+  assert.equal(server().teams[1].budget, 87.66);
+  const second = { serverId, playerId: 'p2' };
+  await auctioneer.send('initAuction', { ...second, basePrice: 1 });
+  await red.send('placeBid', { ...second, amount: 10.5 });
+  await blue.send('secretBid', { ...second, roundId: server().currentAuction.secretBid.id, amount: null });
+  await advance(30000);
+  assert.equal(server().teams[0].players[0].soldPrice, 10.5);
+});
+
+const proposal = { serverId, toTeamId: 'blue', offeredPlayerId: 'p1', requestedPlayerId: 'p3' };
+
+// Complete a real auction with a third, uninvolved team to check offer privacy.
+async function tradingFixture(t) {
+  const { client, host, team, server } = fixture(t, false);
+  const room = server();
+  room.auctionRules.teams = 3;
+  room.teams.push({ ...room.teams[0], id: 'green', name: 'green', owner: 'green', color: 'green' });
+  room.playerPool.push(...['p5', 'p6'].map((id) => ({ ...room.playerPool[0], id, name: id })));
+  room.playerPool[2].points = 99;
+  const session = (teamId) => ({ serverId, token: issueSession(room, 'participant', teamId) });
+  const blueSession = session('blue');
+  const greenSession = session('green');
+  const [auctioneer, red, blue, green] = [client(), client(), client(), client()];
+  await auctioneer.send('joinServer', host);
+  await red.send('joinServer', team);
+  await blue.send('joinServer', blueSession);
+  await green.send('joinServer', greenSession);
+  for (const [index, buyer] of [red, red, blue, blue, green, green].entries()) {
+    const lot = { serverId, playerId: 'p' + (index + 1) };
+    await auctioneer.send('initAuction', { ...lot, basePrice: 1 });
+    await buyer.send('placeBid', { ...lot, amount: 2 });
+    await auctioneer.send('sellPlayer', lot);
+    assert.equal(server().status, index === 5 ? 'trading' : 'live');
+  }
+  for (const viewer of [auctioneer, red, blue, green]) {
+    assert.equal(latest(viewer, 'serverUpdate').status, 'trading');
+  }
+  return { client, auctioneer, red, blue, green, blueSession, server };
+}
+
+test('trade requests stay private across reconnects and only the recipient can accept once', async (t) => {
+  const { client, auctioneer, red, blue, green, blueSession, server } = await tradingFixture(t);
+  await auctioneer.send('proposeTrade', { ...proposal, teamId: 'red' });
+  assert.equal(auctioneer.received.at(-1).event, 'serverError');
+  await red.send('proposeTrade', { ...proposal, teamId: 'green', fromTeamId: 'green' });
+  const [offer] = latest(blue, 'tradeOffers').offers;
+  assert.equal(offer.fromTeamId, 'red');
+  assert.equal(offer.status, 'pending');
+  assert.deepEqual(latest(red, 'tradeOffers'), { serverId, offers: [offer] });
+  const secondTab = client();
+  await secondTab.send('rejoinRoom', blueSession);
+  assert.equal(latest(secondTab, 'tradeOffers').offers[0].id, offer.id);
+  assert.deepEqual(latest(secondTab, 'serverUpdate').trading.offers, []);
+  for (const viewer of [green, auctioneer]) {
+    assert.ok(!JSON.stringify(viewer.received).includes(offer.id));
+  }
+
+  const accept = { serverId, offerId: offer.id, decision: 'accept' };
+  for (const other of [red, green, auctioneer]) {
+    await other.send('respondTrade', { ...accept, teamId: 'blue' });
+    assert.equal(other.received.at(-1).event, 'serverError');
+  }
+  assert.equal(server().trading.offers[0].status, 'pending');
+  await Promise.all([blue.send('respondTrade', accept), secondTab.send('respondTrade', accept)]);
+  assert.equal(secondTab.received.at(-1).event, 'serverError');
+  for (const viewer of [auctioneer, red, blue, green, secondTab]) {
+    const snapshot = latest(viewer, 'serverUpdate');
+    assert.deepEqual(snapshot.trading.offers.map(({ status }) => status), ['accepted']);
+    assert.equal(snapshot.teams[0].id, 'red');
+    assert.equal(snapshot.teams[0].totalPoints, 179);
+    assert.equal(snapshot.teams[0].lineup[0], 'p3');
+  }
+  assert.deepEqual(latest(red, 'tradeOffers').offers, []);
+  await blue.send('rejoinRoom', blueSession);
+  const pool = latest(blue, 'serverUpdate').playerPool;
+  assert.equal(pool.find((player) => player.id === 'p1').soldTo.id, 'blue');
+  assert.equal(pool.find((player) => player.id === 'p3').soldTo.id, 'red');
+});
+
+test('teams can decline, withdraw and finish trading without granting a swap', async (t) => {
+  const { red, blue, green, server } = await tradingFixture(t);
+  for (const [actor, decision, status] of [[blue, 'decline', 'declined'], [red, 'withdraw', 'withdrawn']]) {
+    await red.send('proposeTrade', proposal);
+    const { id } = latest(blue, 'tradeOffers').offers.find((offer) => offer.status === 'pending');
+    await actor.send('respondTrade', { serverId, offerId: id, decision });
+    assert.equal(latest(red, 'tradeOffers').offers.find((offer) => offer.id === id).status, status);
+    assert.ok(!JSON.stringify(green.received).includes(id));
+  }
+  await red.send('proposeTrade', proposal);
+  const pending = latest(blue, 'tradeOffers').offers.find((offer) => offer.status === 'pending');
+  await red.send('finishTrading', { serverId, teamId: 'green' });
+  assert.deepEqual(latest(green, 'serverUpdate').trading.finishedTeamIds, ['red']);
+  assert.equal(server().status, 'trading');
+  await blue.send('respondTrade', { serverId, offerId: pending.id, decision: 'accept' });
+  assert.equal(blue.received.at(-1).event, 'serverError');
+  await green.send('finishTrading', { serverId });
+  assert.equal(latest(blue, 'serverUpdate').status, 'finished');
+  assert.deepEqual(server().teams[0].players.map(({ id }) => id), ['p1', 'p2']);
+});
+
+test('only the auctioneer can close the window for everyone and late accepts cannot change results', async (t) => {
+  const { auctioneer, red, blue, server } = await tradingFixture(t);
+  await red.send('proposeTrade', proposal);
+  const [offer] = latest(blue, 'tradeOffers').offers;
+  await red.send('closeTrading', { serverId });
+  assert.equal(red.received.at(-1).event, 'serverError');
+  assert.equal(server().status, 'trading');
+  await auctioneer.send('closeTrading', { serverId });
+  assert.equal(latest(red, 'serverUpdate').status, 'finished');
+  await blue.send('respondTrade', { serverId, offerId: offer.id, decision: 'accept' });
+  assert.equal(blue.received.at(-1).event, 'serverError');
+  assert.deepEqual(server().teams[1].players.map(({ id }) => id), ['p3', 'p4']);
+});

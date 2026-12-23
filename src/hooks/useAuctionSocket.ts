@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { getSocket, initSocket } from '../lib/socket';
 import { useAuctionStore } from '../store/auctionStore';
-import type { AuctionResolution, CurrentAuction, ServerState } from '../types/auction';
+import type { AuctionResolution, CurrentAuction, ServerState, TradeOffer } from '../types/auction';
 
 type RoomEvent = { serverId: string };
 type RoomError = RoomEvent & { message: string; code?: string };
@@ -42,6 +42,14 @@ export const useAuctionSocket = () => {
     const update = (event: ServerState) => {
       if (active(event)) useAuctionStore.getState().handleServerUpdate(event);
     };
+    const offers = (event: RoomEvent & { offers: TradeOffer[] }) => {
+      const state = useAuctionStore.getState();
+      if (active(event) && state.status === 'trading') state.setTradeOffers(event.offers);
+    };
+    const receipt = (event: RoomEvent & { roundId: string; amount: number | null }) => {
+      if (active(event) && useAuctionStore.getState().secretBid?.id === event.roundId)
+        useAuctionStore.setState({ secretResponse: { amount: event.amount } });
+    };
     const timer = (event: RoomEvent & { timer: number }) => {
       if (active(event)) useAuctionStore.getState().handleTimerUpdate(event.timer);
     };
@@ -71,6 +79,8 @@ export const useAuctionSocket = () => {
     socket.on('disconnect', disconnect);
     socket.on('roomJoined', joined);
     socket.on('serverUpdate', update);
+    socket.on('tradeOffers', offers);
+    socket.on('secretReceipt', receipt);
     socket.on('timerUpdate', timer);
     socket.on('auctionEnded', ended);
     socket.on('serverError', error);
@@ -84,6 +94,8 @@ export const useAuctionSocket = () => {
       socket.off('disconnect', disconnect);
       socket.off('roomJoined', joined);
       socket.off('serverUpdate', update);
+      socket.off('tradeOffers', offers);
+      socket.off('secretReceipt', receipt);
       socket.off('timerUpdate', timer);
       socket.off('auctionEnded', ended);
       socket.off('serverError', error);
@@ -108,6 +120,9 @@ const sendAction = (event: string, payload: Record<string, unknown> = {}) => {
 export const emitBid = (amount: number, playerId?: string) =>
   sendAction('placeBid', { amount, playerId });
 
+export const emitSecretBid = (playerId: string, roundId: string, amount: number | null) =>
+  sendAction('secretBid', { playerId, roundId, amount });
+
 export const emitInitAuction = (playerId: string, basePrice: number) =>
   sendAction('initAuction', { playerId, basePrice });
 
@@ -119,3 +134,9 @@ export const emitRemoveTeam = (teamId: string) => sendAction('removeTeam', { tea
 export const emitSetLineup = (lineup: (string | null)[], previous: (string | null)[]) =>
   sendAction('setLineup', { lineup, previous });
 export const emitFinalizeLineups = () => sendAction('finalizeLineups');
+export const emitProposeTrade = (toTeamId: string, offeredPlayerId: string, requestedPlayerId: string) =>
+  sendAction('proposeTrade', { toTeamId, offeredPlayerId, requestedPlayerId });
+export const emitRespondTrade = (offerId: string, decision: 'accept' | 'decline' | 'withdraw') =>
+  sendAction('respondTrade', { offerId, decision });
+export const emitFinishTrading = () => sendAction('finishTrading');
+export const emitCloseTrading = () => sendAction('closeTrading');

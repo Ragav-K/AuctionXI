@@ -6,6 +6,7 @@ import { loadPlayers, groupByRole, playerRoles, roomPlayers } from '../services/
 import {
   isWicketkeeper, LINEUP_SIZE, lineupError, roleKey, updateTeamMetrics, updateAllTeamMetrics,
 } from '../services/standings.js';
+import { MAX_PENDING_TRADES, projectTrade, tradeError } from '../services/trading.js';
 
 const DEFAULT_TIMER_DURATION = 30;
 const MIN_BASE_LAKHS = 1;
@@ -196,11 +197,23 @@ const canContinue = async (server) => {
   ));
 };
 
-const closeSales = (server) => {
-  // The final purchase must still be positionable before the host locks the XI.
+const proceedToRankings = (server) => {
+  // Allow final purchases and trades to be positioned before the host locks the XI.
   server.status = server.teams.length && server.auctionSettings.rankingMode === 'lineup'
     ? 'lineup' : 'finished';
+};
+
+const closeSales = (server) => {
   server.currentAuction = buildEmptyAuctionState();
+  const rules = server.auctionRules ?? server.auctionSettings;
+  const size = rules.playersPerTeam ?? rules.maxPlayers;
+  const teams = server.teams.filter((team) => !team.isEliminated);
+  if (teams.length >= 2 && teams.every((team) => team.players.length === size)) {
+    server.status = 'trading';
+    server.trading = { finishedTeamIds: [], offers: [] };
+  } else {
+    proceedToRankings(server);
+  }
 };
 
 const finalizeAuctionRound = async (server, resolution) => {
@@ -404,6 +417,7 @@ const activePlayer = (server, playerId) => {
 
 const validateBid = (server, teamId, playerId, amountLakhs) => {
   const player = activePlayer(server, playerId);
+  if (server.currentAuction.secretBid) throw new RuleError('Public bidding has closed. Use secret bidding.');
   const { endsAt, currentBid } = server.currentAuction;
   if (isAutoTimerEnabled(server.auctionSettings) && endsAt && Date.now() >= endsAt.getTime()) {
     throw new RuleError('Time has expired for this player');
@@ -449,20 +463,73 @@ export const applyBid = async ({ serverId, teamId, playerId, amount }) => {
     timestamp: new Date(),
   });
   server.currentAuction.bidHistory = server.currentAuction.bidHistory.slice(0, 10);
+  // Use the original room budget, never a team's diminishing purse.
+  const budgetLakhs = toLakhs(server.auctionSettings.budget ?? server.auctionSettings.totalBudget);
+  if (budgetLakhs > 0 && amountLakhs >= Math.ceil(budgetLakhs / 10)) {
+    const round = server.currentAuction;
+    const eligibleTeamIds = server.teams
+      .filter((team) => !purchaseError(server, team, round.currentPlayer, amountLakhs + 1))
+      .map((team) => team.id);
+    round.secretBid = { id: uuidv4(), eligibleTeamIds, responses: [] };
+    // Manual auctions also get a deadline. Settle immediately if nobody can challenge.
+    Object.assign(round, roundTimer(true));
+    if (!eligibleTeamIds.some((id) => id !== teamId)) round.endsAt = new Date();
+  }
   await server.save();
   return server;
 };
 
-export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold', expectedBidId }) => {
+export const submitSecretBid = async ({ serverId, playerId, teamId, roundId, amount }) => {
   const server = await ServerModel.findOne({ serverId });
-  if (!server) {
-    throw new RuleError('Server not found');
+  if (!server) throw new RuleError('Server not found');
+  const player = activePlayer(server, playerId);
+  const { secretBid, endsAt, currentBid } = server.currentAuction;
+  if (!secretBid || secretBid.id !== roundId || !endsAt || Date.now() >= endsAt.getTime()) {
+    throw new RuleError('Secret bidding is closed for this round');
   }
+  if (!secretBid.eligibleTeamIds.includes(teamId)) throw new RuleError('Your team cannot bid for this player');
+  if (secretBid.responses.some((r) => r.teamId === teamId)) throw new RuleError('Your response is already locked');
+  if (amount !== null) {
+    const lakhs = toLakhs(amount);
+    if (!(lakhs > toLakhs(currentBid))) throw new RuleError('Enter a higher bid with up to two decimal places');
+    const error = purchaseError(server, findTeamById(server, teamId), player, lakhs);
+    if (error) throw new RuleError(error);
+    amount = lakhs / 100;
+  }
+  secretBid.responses.push({ teamId, amount });
+  if (secretBid.responses.length === secretBid.eligibleTeamIds.length) {
+    return resolveRound(server, { playerId, outcome: 'auto' });
+  }
+  await server.save();
+  return { server };
+};
 
+export const resolveCurrentPlayer = async (request) => {
+  const server = await ServerModel.findOne({ serverId: request.serverId });
+  if (!server) throw new RuleError('Server not found');
+  return resolveRound(server, request);
+};
+
+const resolveRound = async (server, { playerId, outcome = 'sold', expectedBidId }) => {
   const currentPlayer = activePlayer(server, playerId);
   updateAllTeamMetrics(server);
 
-  const winningBidder = server.currentAuction.highestBidder;
+  const { secretBid, endsAt } = server.currentAuction;
+  let winningBidder = server.currentAuction.highestBidder;
+  let soldPrice = server.currentAuction.currentBid;
+  if (secretBid) {
+    if (outcome !== 'auto' || (Date.now() < endsAt.getTime() &&
+        secretBid.responses.length < secretBid.eligibleTeamIds.length)) {
+      throw new RuleError('Wait for secret bidding to finish');
+    }
+    // Responses are serialized by room. Equal bids keep the earlier submission.
+    for (const response of secretBid.responses) {
+      if (response.amount !== null && response.amount > soldPrice) {
+        soldPrice = response.amount;
+        winningBidder = { id: response.teamId };
+      }
+    }
+  }
   // The leading team or price may have changed since the host pressed Sell.
   if (outcome === 'sold' && expectedBidId !== undefined &&
       expectedBidId !== server.currentAuction.bidHistory[0]?.id) {
@@ -479,7 +546,6 @@ export const resolveCurrentPlayer = async ({ serverId, playerId, outcome = 'sold
       throw new RuleError('Winning team not found');
     }
 
-    const soldPrice = server.currentAuction.currentBid;
     const priceLakhs = toLakhs(soldPrice);
     const error = purchaseError(server, winner, currentPlayer, priceLakhs);
     if (error) throw new RuleError(error);
@@ -542,6 +608,145 @@ export const finishAuction = async (serverId) => {
   return server;
 };
 
+const tradingRoom = async (serverId) => {
+  const server = await ServerModel.findOne({ serverId });
+  if (!server) throw new RuleError('Server not found');
+  if (server.status !== 'trading' || !server.trading) throw new RuleError('Trading is not open');
+  return server;
+};
+
+const activeTrader = (server, teamId) => {
+  const team = findTeamById(server, teamId);
+  if (!team || team.isEliminated) throw new RuleError('This team cannot trade');
+  if (server.trading.finishedTeamIds.includes(teamId)) throw new RuleError('This team has finished trading');
+  return team;
+};
+
+const tradePair = (server, offer) => {
+  const from = activeTrader(server, offer.fromTeamId);
+  const to = activeTrader(server, offer.toTeamId);
+  const error = tradeError(from, to, offer.offeredPlayerId, offer.requestedPlayerId,
+    server.auctionRules ?? server.auctionSettings);
+  if (error) throw new RuleError(error);
+  return [from, to];
+};
+
+export const proposeTrade = async ({ serverId, teamId, toTeamId, offeredPlayerId, requestedPlayerId }) => {
+  const server = await tradingRoom(serverId);
+  const offer = { fromTeamId: teamId, toTeamId, offeredPlayerId, requestedPlayerId };
+  tradePair(server, offer);
+  const { offers } = server.trading;
+  const pending = offers.filter((entry) => entry.status === 'pending');
+  if (pending.some((entry) =>
+    (entry.offeredPlayerId === offeredPlayerId && entry.requestedPlayerId === requestedPlayerId) ||
+    (entry.offeredPlayerId === requestedPlayerId && entry.requestedPlayerId === offeredPlayerId))) {
+    throw new RuleError('An offer for these two players is already pending');
+  }
+  if (pending.filter((entry) => entry.fromTeamId === teamId).length >= MAX_PENDING_TRADES) {
+    throw new RuleError(`Withdraw an offer first. You can have up to ${MAX_PENDING_TRADES} pending offers.`);
+  }
+  offers.push({ ...offer, id: uuidv4(), status: 'pending' });
+  await server.save();
+  return server;
+};
+
+const transferPlayer = (server, team, outgoingId, incoming) => {
+  const player = {
+    ...(incoming.toObject?.() ?? incoming),
+    currentTeam: team.name,
+    soldTo: { id: team.id, name: team.name, color: team.color },
+    status: 'sold',
+  };
+  // A swap moves the contract, not the auction payment. Leave both purses
+  // untouched and preserve the price originally paid for each player.
+  Object.assign(team, projectTrade(team, outgoingId, player));
+  for (const legacy of [server.playerPool, server.soldPlayers]) {
+    const index = legacy?.findIndex((entry) => entry.id === player.id);
+    if (index >= 0) legacy[index] = player;
+  }
+};
+
+// Recheck overlapping offers after an acceptance: even an untouched player
+// can become ineligible when a keeper or overseas slot changes hands.
+const saveTrading = async (server, response) => {
+  const { trading } = server;
+  const active = new Map(server.teams.filter((team) =>
+    !team.isEliminated && !trading.finishedTeamIds.includes(team.id)
+  ).map((team) => [team.id, team]));
+  if (active.size < 2) proceedToRankings(server);
+
+  const history = [];
+  const expired = [];
+  const pending = [];
+  for (const offer of trading.offers) {
+    if (offer === response) continue;
+    if (offer.status !== 'pending') {
+      history.push(offer);
+      continue;
+    }
+    const from = active.get(offer.fromTeamId);
+    const to = active.get(offer.toTeamId);
+    if (server.status !== 'trading' || !from || !to ||
+        (response?.status === 'accepted' && tradeError(from, to, offer.offeredPlayerId,
+          offer.requestedPlayerId, server.auctionRules ?? server.auctionSettings))) {
+      offer.status = 'expired';
+      expired.push(offer);
+    } else {
+      pending.push(offer);
+    }
+  }
+  history.push(...expired);
+  if (response) history.push(response);
+  // Bound private history independently so declines never crowd out actual swaps.
+  const remaining = { accepted: 50, private: 50 };
+  const recent = history.reverse().filter((offer) =>
+    remaining[offer.status === 'accepted' ? 'accepted' : 'private']-- > 0
+  );
+  trading.offers = [...recent.reverse(), ...pending];
+  await server.save();
+  return server;
+};
+
+export const respondTrade = async ({ serverId, teamId, offerId, decision }) => {
+  const server = await tradingRoom(serverId);
+  activeTrader(server, teamId);
+  const offer = server.trading.offers.find((entry) => entry.id === offerId);
+  if (!offer || offer.status !== 'pending') throw new RuleError('This offer is no longer pending');
+  if (decision === 'withdraw') {
+    if (offer.fromTeamId !== teamId) throw new RuleError('Only the sender can withdraw this offer');
+    offer.status = 'withdrawn';
+  } else {
+    if (offer.toTeamId !== teamId) throw new RuleError('Only the receiving team can answer this offer');
+    if (decision === 'accept') {
+      const [from, to] = tradePair(server, offer);
+      const offered = from.players.find((player) => player.id === offer.offeredPlayerId);
+      const requested = to.players.find((player) => player.id === offer.requestedPlayerId);
+      transferPlayer(server, from, offered.id, requested);
+      transferPlayer(server, to, requested.id, offered);
+      offer.status = 'accepted';
+    } else if (decision === 'decline') {
+      offer.status = 'declined';
+    } else {
+      throw new RuleError('Choose a valid trade response');
+    }
+  }
+  // Commit both rosters, ownership, lineups and offer states in one room save.
+  return saveTrading(server, offer);
+};
+
+export const finishTrading = async ({ serverId, teamId }) => {
+  const server = await tradingRoom(serverId);
+  activeTrader(server, teamId);
+  server.trading.finishedTeamIds.push(teamId);
+  return saveTrading(server);
+};
+
+export const closeTrading = async (serverId) => {
+  const server = await tradingRoom(serverId);
+  proceedToRankings(server);
+  return saveTrading(server);
+};
+
 export const setLineup = async ({ serverId, teamId, lineup, previous }) => {
   const server = await ServerModel.findOne({ serverId });
   if (!server) throw new RuleError('Server not found');
@@ -576,6 +781,7 @@ export const finalizeLineups = async (serverId) => {
 export const removeTeam = async (serverId, teamId) => {
   const server = await ServerModel.findOne({ serverId });
   if (!server) throw new RuleError('Server not found');
+  if (server.currentAuction?.secretBid) throw new RuleError('Wait for secret bidding to finish');
   if (server.status !== 'waiting' && server.status !== 'live') {
     throw new RuleError('Teams cannot be removed after bidding ends');
   }

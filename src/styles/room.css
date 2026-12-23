@@ -277,6 +277,36 @@
 .bid-buttons .segments {
   margin-bottom: 12px;
 }
+.sealed-price {
+  margin: 10px 75px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sealed-price b {
+  display: block;
+  color: white;
+  font: 700 36px/1.15 var(--condensed);
+  overflow-wrap: anywhere;
+}
+.sealed form,
+.sealed .bid-info {
+  margin-top: 16px;
+}
+.sealed .row {
+  margin-top: 12px;
+}
+.sealed .primary {
+  flex: 1;
+  min-height: 52px;
+  font-size: 16px;
+  padding-inline: 12px;
+}
+.sealed .field input {
+  font-size: 18px;
+}
+.sealed .note + .note {
+  margin-top: 4px;
+}
 .bid-info {
   display: grid;
   place-items: center;
@@ -421,6 +451,26 @@
   }
 }
 @media (max-width: 740px) {
+  .sealed-price {
+    margin: 6px 0;
+  }
+  .secret-round .spotlight {
+    flex-direction: row;
+    padding-right: 82px;
+    gap: 12px;
+    text-align: left;
+  }
+  .secret-round .spotlight .large {
+    width: 60px;
+  }
+  .secret-round .live-name .display {
+    font-size: 30px;
+    margin-top: 4px;
+  }
+  .secret-round .live-name .score {
+    margin: 0;
+    padding: 2px 6px;
+  }
   .live-stage,
   .lobby {
     display: flex;

@@ -99,7 +99,7 @@ const auctionSettings = {
   budget: 100,
 };
 
-test('lookup and join validate credentials before revealing colors or issuing a team session', async (t) => {
+test('lookup and join validate credentials before revealing team names and colors or issuing a session', async (t) => {
   const { rooms, request } = await createTestApi(t);
   const { serverId, token } = await request('/create', 201, { body: { auctionSettings } });
   const stored = rooms.get(serverId);
@@ -114,7 +114,7 @@ test('lookup and join validate credentials before revealing colors or issuing a 
   await request('/lookup', 403, { body: { serverId } });
   await request('/join', 403, { body: { ...team, serverPassword: 'incorrect' } });
   assert.equal(rooms.get(serverId).roomSessions.length, 1);
-  assert.deepEqual(await request('/lookup', 200, { body: credentials }), { colors: [] });
+  assert.deepEqual(await request('/lookup', 200, { body: credentials }), { colors: [], teamNames: [] });
 
   const joined = await request('/join', 200, {
     body: { ...team, role: 'host', isHost: true, teamId: 'client-provided-id' },
@@ -128,7 +128,10 @@ test('lookup and join validate credentials before revealing colors or issuing a 
   assert.equal(participant.teamId, joined.teamId);
   assert.equal(participant.teamId, joined.teams[0].id);
   assert.equal(joined.teams[0].isHost, false);
-  assert.deepEqual(await request('/lookup', 200, { body: credentials }), { colors: [team.color] });
+  assert.deepEqual(await request('/lookup', 200, { body: credentials }), {
+    colors: [team.color], teamNames: [team.teamName],
+  });
+  await request('/join', 409, { body: { ...team, teamName: ' kings ', color: '#112233' } });
   const snapshot = await request('/' + serverId, 200, { token: joined.token });
   assert.equal(snapshot.teams[0].id, joined.teamId);
   assert.ok(!JSON.stringify(snapshot).includes(joined.token));
@@ -142,7 +145,7 @@ test('reads require a token scoped to this room and HTTP cannot start auctions o
   const other = await request('/create', 201, { body });
   await assert.rejects(authenticateRoom(serverId, other.token));
   await assert.rejects(authenticateRoom(serverId, 'invalid'));
-  assert.deepEqual(await request('/lookup', 200, { body: { serverId } }), { colors: [] });
+  assert.deepEqual(await request('/lookup', 200, { body: { serverId } }), { colors: [], teamNames: [] });
 
   for (const path of ['/' + serverId, '/' + serverId + '/players']) {
     await request(path, 401);

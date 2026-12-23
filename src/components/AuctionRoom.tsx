@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Gavel, LogOut, Search, Shirt, Trophy } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Gavel, LogOut, Search, Shirt, Trophy } from 'lucide-react';
 import { useAuctionStore } from '../store/auctionStore';
 import { emitFinishAuction, emitFinalizeLineups } from '../hooks/useAuctionSocket';
 import { Attribution, Brand, Portrait } from './shared';
@@ -8,12 +8,14 @@ import { Lobby, RoomCode } from './Lobby';
 import { PlayerPool } from './PlayerPool';
 import { MySquadCard } from './MySquadCard';
 import { LeaderboardPanel } from './LeaderboardPanel';
+import { TradingWindow } from './TradingWindow';
 import { RoomNotice } from './RoomNotice';
 import { BidDock, LiveAuction } from './LiveAuction';
 import { money } from '../lib/auction';
 
 function RoundBreak() {
-  const { user, lastResolution: result, status, socketConnected, auctionSettings } = useAuctionStore();
+  const { user, lastResolution, status, socketConnected, auctionSettings, trading } = useAuctionStore();
+  const result = trading ? null : lastResolution;
   const [confirm, setConfirm] = useState(false);
   const review = status === 'lineup',
     host = user?.role === 'host',
@@ -23,7 +25,15 @@ function RoundBreak() {
     <section className="card banner break">
       <div>
         <div className="eyebrow">
-          {review ? 'Bidding closed' : result?.winner ? 'Sold' : result ? 'Unsold' : 'Between rounds'}
+          {trading
+            ? 'Trading closed'
+            : review
+              ? 'Bidding closed'
+              : result?.winner
+                ? 'Sold'
+                : result
+                  ? 'Unsold'
+                  : 'Between rounds'}
         </div>
         <h1 className="display">
           {review ? 'Final lineup review' : (result?.player.name ?? 'Ready for the next round')}
@@ -83,39 +93,49 @@ function RoundBreak() {
 export function AuctionRoom() {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const { status, teams, user, clearState, currentPlayer, playerPool, serverId } = useAuctionStore();
+  const { status, teams, user, clearState, currentPlayer, playerPool, serverId, tradeOffers, secretBid } =
+    useAuctionStore();
   const host = user?.role === 'host';
   const mine = teams.find((team) => team.id === user?.teamId);
   const finished = status === 'finished',
+    trading = status === 'trading',
     review = status === 'lineup';
+  const incoming = tradeOffers.filter((o) => o.status === 'pending' && o.toTeamId === mine?.id).length;
   const nav = [
-    {
-      path: 'live',
-      icon: Gavel,
-      title: status === 'waiting' ? 'Lobby' : review ? 'Review' : 'Live auction',
-    },
+    trading
+      ? { path: 'trades', icon: ArrowLeftRight, title: 'Trades' }
+      : {
+          path: 'live',
+          icon: Gavel,
+          title: status === 'waiting' ? 'Lobby' : review ? 'Review' : 'Live auction',
+        },
     { path: 'players', icon: Search, title: 'Players' },
     ...(host ? [] : [{ path: 'squad', icon: Shirt, title: 'My squad' }]),
     { path: 'standings', icon: Trophy, title: 'Standings' },
   ];
-  const last = useRef<{ status: string; player?: string }>({ status: 'idle' });
+  const last = useRef<{ status: string; player?: string; secret?: string }>({ status: 'idle' });
   useEffect(() => {
     const prev = last.current;
-    last.current = { status, player: currentPlayer?.id };
+    last.current = { status, player: currentPlayer?.id, secret: secretBid?.id };
     const changed = status !== prev.status;
-    if ((finished && changed) || !nav.some((n) => n.path === tab))
+    if (trading && (changed || !nav.some((n) => n.path === tab)))
+      navigate('/auction/trades', { replace: true });
+    else if ((finished && changed) || !nav.some((n) => n.path === tab))
       navigate(finished ? '/auction/standings' : '/auction/live', { replace: true });
     else if (
+      (secretBid && secretBid.id !== prev.secret && secretBid.eligibleTeamIds.includes(mine?.id ?? '')) ||
       (review && changed && tab !== 'squad') ||
       (currentPlayer && prev.player !== currentPlayer.id && prev.status !== 'idle' && tab === 'players')
     ) {
       navigate('/auction/live', { replace: true });
     }
-  }, [status, currentPlayer?.id, tab, host, navigate]);
+  }, [status, currentPlayer?.id, secretBid?.id, mine?.id, tab, host, navigate]);
 
   const live =
     status === 'waiting' ? (
       <Lobby />
+    ) : trading ? (
+      <TradingWindow />
     ) : finished ? (
       <LeaderboardPanel />
     ) : currentPlayer ? (
@@ -135,6 +155,7 @@ export function AuctionRoom() {
                 <NavLink key={path} to={'/auction/' + path}>
                   <Icon size={19} />
                   {title}
+                  {path === 'trades' && incoming > 0 && <span className="inbox-count">{incoming}</span>}
                 </NavLink>
               ))}
           </nav>
@@ -163,6 +184,13 @@ export function AuctionRoom() {
       </header>
       <main className="wrap room-body">
         <RoomNotice />
+        {trading && tab !== 'trades' && (
+          <Link to="/auction/trades" className="review-link">
+            Trading window{' '}
+            {incoming > 0 && '· ' + incoming + (incoming === 1 ? ' new offer' : ' new offers')}
+            <ArrowRight size={16} />
+          </Link>
+        )}
         {tab !== 'live' && currentPlayer && <BidDock />}
         {review && tab !== 'live' && (
           <Link to="/auction/live" className="review-link">

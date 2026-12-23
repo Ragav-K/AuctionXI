@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gavel, TimerOff, ArrowRight } from 'lucide-react';
-import { emitBid, emitSellPlayer, emitUnsoldPlayer } from '../hooks/useAuctionSocket';
+import { Gavel, LockKeyhole, TimerOff, ArrowRight } from 'lucide-react';
+import { emitBid, emitSecretBid, emitSellPlayer, emitUnsoldPlayer } from '../hooks/useAuctionSocket';
 import { useAuctionStore } from '../store/auctionStore';
 import { money, roleName, raise, playerBlock } from '../lib/auction';
 import { Portrait, PeakBadge, PlayerEvidence } from './shared';
 
 function Countdown() {
-  const { timer, auctionSettings } = useAuctionStore();
-  if (!auctionSettings.autoTimer)
+  const { timer, auctionSettings, secretBid } = useAuctionStore();
+  if (!auctionSettings.autoTimer && !secretBid)
     return (
       <span className="manual">
         <TimerOff size={16} /> Manual
@@ -23,6 +23,96 @@ function Countdown() {
         {timer}
         <small>sec</small>
       </span>
+    </div>
+  );
+}
+
+function SecretBidding() {
+  const {
+    secretBid,
+    secretResponse,
+    currentPlayer,
+    currentBid,
+    highestBidder,
+    user,
+    teams,
+    timer,
+    socketConnected,
+  } = useAuctionStore();
+  const [entry, setEntry] = useState('');
+  if (!secretBid || !currentPlayer) return null;
+  const mine = teams.find((team) => team.id === user?.teamId);
+  const leading = mine && highestBidder?.id === mine.id;
+  const min = raise(currentBid, 1);
+  const amount = Number(entry);
+  const disabled = !socketConnected || timer <= 0;
+  const canBid = mine && secretBid.eligibleTeamIds.includes(mine.id);
+  const valid = /^\d+(\.\d{1,2})?$/.test(entry) && amount >= min && mine && amount <= mine.budget;
+  const submit = (value: number | null) => emitSecretBid(currentPlayer.id, secretBid.id, value);
+  return (
+    <div className="sealed">
+      <span className="eyebrow">
+        <LockKeyhole size={15} /> Secret bidding
+      </span>
+      <p className="sealed-price">
+        {highestBidder ? 'Last public bid' : 'Base price'} <b>{money(currentBid)}</b>
+      </p>
+      {leading && <p className="note">Your public bid stands even if you pass.</p>}
+      {secretResponse ? (
+        <div role="status" className="bid-info">
+          {secretResponse.amount === null
+            ? 'You passed'
+            : 'Bid locked · ' + money(secretResponse.amount)}
+        </div>
+      ) : canBid ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid && !disabled) submit(amount);
+          }}
+        >
+          <label className="field">
+            <span>Your final bid (Cr) · Min {money(min)}</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              min={min}
+              max={mine.budget}
+              step="0.01"
+              placeholder={min.toFixed(2)}
+              disabled={disabled}
+              value={entry}
+              onChange={(e) => setEntry(e.target.value)}
+            />
+          </label>
+          {entry && !valid && (
+            <p className="note warn">
+              Enter {money(min)} to {money(mine.budget)} with up to two decimals.
+            </p>
+          )}
+          <div className="row">
+            <button className="secondary" type="button" disabled={disabled} onClick={() => submit(null)}>
+              Pass
+            </button>
+            <button className="primary" disabled={disabled || !valid}>
+              Lock bid
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="bid-info">
+          {user?.role === 'host' ? 'Waiting for sealed bids' : 'Your team cannot raise this bid'}
+        </div>
+      )}
+      <p className="note" role="status">
+        {secretBid.responseCount} of {secretBid.eligibleTeamIds.length} teams responded
+      </p>
+      <p className="note">
+        One private bid per team. Highest bid wins when everyone responds or time runs out. The first bid
+        wins a tie.
+      </p>
     </div>
   );
 }
@@ -98,7 +188,8 @@ function BidButtons({ small = false }: { small?: boolean }) {
 }
 
 export function BidDock() {
-  const { currentPlayer, highestBidder, currentBid, timer, auctionSettings } = useAuctionStore();
+  const { currentPlayer, highestBidder, currentBid, timer, auctionSettings, secretBid } =
+    useAuctionStore();
   if (!currentPlayer) return null;
   return (
     <div className="dock row">
@@ -109,8 +200,14 @@ export function BidDock() {
           {money(currentBid)} · {highestBidder?.name || 'Base price'}
         </small>
       </Link>
-      {auctionSettings.autoTimer && <b className="lime">{timer}s</b>}
-      <BidButtons small />
+      {(auctionSettings.autoTimer || secretBid) && <b className="lime">{timer}s</b>}
+      {secretBid ? (
+        <Link className="primary" to="/auction/live">
+          Secret bids <ArrowRight size={16} />
+        </Link>
+      ) : (
+        <BidButtons small />
+      )}
     </div>
   );
 }
@@ -124,12 +221,16 @@ export function LiveAuction() {
     bidHistory,
     user,
     teams,
+    secretBid,
+    auctionSettings,
   } = useAuctionStore();
   const mine = teams.find((t) => t.id === user?.teamId);
+  const budget = auctionSettings.budget || auctionSettings.totalBudget;
+  const threshold = Math.ceil(Math.round(budget * 100) / 10) / 100;
   if (!player) return null;
   return (
     <>
-      <section className="live-stage card">
+      <section className={'live-stage card' + (secretBid ? ' secret-round' : '')}>
         <div className="spotlight">
           <Portrait player={player} large />
           <div className="live-name">
@@ -142,21 +243,28 @@ export function LiveAuction() {
         </div>
         <div className="bidding">
           <Countdown />
-          <span className="kicker">{highestBidder ? 'Current bid' : 'Base price'}</span>
-          <div className="price" aria-live="polite">
-            ₹{currentBid.toFixed(2)} <small>Cr</small>
-          </div>
-          <div className="leading row">
-            {highestBidder ? (
-              <>
-                <i className="team-color" style={{ backgroundColor: highestBidder.color }} />
-                {highestBidder.name} leads
-              </>
-            ) : (
-              'Waiting for the first bid'
-            )}
-          </div>
-          <BidButtons key={player.id} />
+          {secretBid ? (
+            <SecretBidding key={secretBid.id} />
+          ) : (
+            <>
+              <span className="kicker">{highestBidder ? 'Current bid' : 'Base price'}</span>
+              <div className="price" aria-live="polite">
+                ₹{currentBid.toFixed(2)} <small>Cr</small>
+              </div>
+              <div className="leading row">
+                {highestBidder ? (
+                  <>
+                    <i className="team-color" style={{ backgroundColor: highestBidder.color }} />
+                    {highestBidder.name} leads
+                  </>
+                ) : (
+                  'Waiting for the first bid'
+                )}
+              </div>
+              <BidButtons key={player.id} />
+              {threshold > 0 && <p className="note">Secret bidding starts at {money(threshold)}.</p>}
+            </>
+          )}
           <div className="bid-meta row spread">
             <span>Base {money(basePrice)}</span>
             {mine ? (
@@ -168,7 +276,7 @@ export function LiveAuction() {
         </div>
       </section>
       <div className="card recent">
-        <span className="kicker">Recent bids</span>
+        <span className="kicker">{secretBid ? 'Public bids' : 'Recent bids'}</span>
         {bidHistory.length ? (
           bidHistory.map((b) => (
             <span key={b.id}>

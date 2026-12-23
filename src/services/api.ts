@@ -40,7 +40,7 @@ export const joinServerApi = (payload: Record<string, unknown>) =>
   request<RoomAdmission>('/api/server/join', { method: 'POST', body: payload });
 
 export const lookupRoomApi = (serverId: string, serverPassword: string) =>
-  request<{ colors: string[] }>('/api/server/lookup', {
+  request<{ colors: string[]; teamNames: string[] }>('/api/server/lookup', {
     method: 'POST',
     body: { serverId, serverPassword },
   });

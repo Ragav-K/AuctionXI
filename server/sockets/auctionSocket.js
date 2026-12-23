@@ -1,13 +1,18 @@
 import {
   applyBid,
+  closeTrading,
   finalizeLineups,
   finishAuction,
+  finishTrading,
+  proposeTrade,
   removeTeam,
+  respondTrade,
   resolveCurrentPlayer,
   RuleError,
   selectAuctionPlayer,
   setLineup,
   settleCurrentPlayer,
+  submitSecretBid,
 } from '../controllers/serverController.js';
 import { authenticateRoom, publicServer } from '../services/roomAuth.js';
 import { roomPlayers } from '../services/playerCatalog.js';
@@ -17,6 +22,24 @@ const roomIdFrom = (payload) =>
   typeof payload?.serverId === 'string' ? payload.serverId : null;
 
 const teamChannel = (serverId, teamId) => `${serverId}:${teamId}`;
+
+const sendSecretReceipt = (target, server, teamId) => {
+  const secret = server.currentAuction?.secretBid;
+  const own = secret?.responses.find((response) => response.teamId === teamId);
+  if (own) target.emit('secretReceipt', { serverId: server.serverId, roundId: secret.id, amount: own.amount });
+};
+
+// Keep pending negotiations out of public room snapshots, including on reconnect.
+const tradeInboxes = (server) => {
+  const inboxes = new Map(server.teams.map(({ id }) => [id, []]));
+  for (const offer of server.trading.offers) {
+    if (offer.status === 'accepted') continue;
+    const entry = offer.toObject?.() ?? offer;
+    inboxes.get(offer.fromTeamId)?.push(entry);
+    inboxes.get(offer.toTeamId)?.push(entry);
+  }
+  return inboxes;
+};
 
 const requirePlayer = (payload) => {
   if (typeof payload.playerId !== 'string' || !payload.playerId) {
@@ -38,6 +61,15 @@ export const initAuctionSocket = (io) => {
     const snapshot = publicServer(server);
     io.to(server.serverId).emit('serverUpdate', snapshot);
     return snapshot;
+  };
+
+  const publishTrades = (server) => {
+    broadcast(server);
+    if (server.status !== 'trading') return;
+    const { serverId } = server;
+    for (const [teamId, offers] of tradeInboxes(server)) {
+      io.to(teamChannel(serverId, teamId)).emit('tradeOffers', { serverId, offers });
+    }
   };
 
   const publishResult = ({ server, resolution, leaderboard }) => {
@@ -129,6 +161,10 @@ export const initAuctionSocket = (io) => {
           request.role = role;
           request.teamId = teamId;
           socket.emit('serverUpdate', { ...snapshot, playerPool });
+          if (teamId) sendSecretReceipt(socket, server, teamId);
+          if (server.status === 'trading' && teamId) {
+            socket.emit('tradeOffers', { serverId, offers: tradeInboxes(server).get(teamId) });
+          }
           syncClock(server);
           socket.emit('roomJoined', { serverId });
         });
@@ -193,6 +229,16 @@ export const initAuctionSocket = (io) => {
       syncClock(server);
     });
 
+    onAction('secretBid', 'participant', async (payload, teamId) => {
+      const { serverId, roundId, amount } = payload;
+      const result = await submitSecretBid({
+        serverId, playerId: requirePlayer(payload), roundId, teamId, amount,
+      });
+      if (result.resolution) return publishResult(result);
+      broadcast(result.server);
+      sendSecretReceipt(io.to(teamChannel(serverId, teamId)), result.server, teamId);
+    });
+
     for (const [event, outcome] of [['sellPlayer', 'sold'], ['unsoldPlayer', 'unsold']]) {
       onAction(event, 'host', async (payload) => {
         const result = await resolveCurrentPlayer({
@@ -217,6 +263,23 @@ export const initAuctionSocket = (io) => {
 
     onAction('setLineup', 'participant', async ({ serverId, lineup, previous }, teamId) => {
       broadcast(await setLineup({ serverId, teamId, lineup, previous }));
+    });
+
+    onAction('proposeTrade', 'participant', async (payload, teamId) => {
+      const { serverId, toTeamId, offeredPlayerId, requestedPlayerId } = payload;
+      publishTrades(await proposeTrade({ serverId, teamId, toTeamId, offeredPlayerId, requestedPlayerId }));
+    });
+
+    onAction('respondTrade', 'participant', async ({ serverId, offerId, decision }, teamId) => {
+      publishTrades(await respondTrade({ serverId, teamId, offerId, decision }));
+    });
+
+    onAction('finishTrading', 'participant', async ({ serverId }, teamId) => {
+      publishTrades(await finishTrading({ serverId, teamId }));
+    });
+
+    onAction('closeTrading', 'host', async ({ serverId }) => {
+      publishTrades(await closeTrading(serverId));
     });
 
     onAction('finalizeLineups', 'host', async ({ serverId }) => {

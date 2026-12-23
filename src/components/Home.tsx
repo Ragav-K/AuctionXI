@@ -8,6 +8,7 @@ import {
   Trophy,
   Sparkles,
   Radio,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Attribution, PublicHeader } from './shared';
 import { useAuctionStore } from '../store/auctionStore';
@@ -96,7 +97,7 @@ export function Rules() {
     [
       Radio,
       'Bid live',
-      'Raise the bid by 10, 25 or 50 lakhs. Timed rounds close 30 seconds after the last bid. The host can also close the round. Players with no bids go back into the pool.',
+      'Raise by 10, 25 or 50 lakhs. At 10% of the starting budget, each eligible team gets one private bid or can pass. The highest bid wins after everyone replies or 30 seconds pass. The first submission wins a tie. If nobody raises, the public bid stands.',
     ],
     [
       Sparkles,
@@ -107,6 +108,11 @@ export function Rules() {
       Users,
       'Arrange your XI',
       'Use My squad to move a purchase to any position, even with an incomplete squad. Selecting an occupied slot swaps the players. New purchases take the first open slot, then join the reserves.',
+    ],
+    [
+      ArrowLeftRight,
+      'Trade players',
+      'Once all squads are full, choose a team and propose a one-for-one swap. Both squads must still meet the role and overseas limits. Acceptance swaps the players instantly and keeps both purses unchanged. Choose Finish trading to opt out.',
     ],
     [
       Trophy,
