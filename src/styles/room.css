@@ -35,6 +35,9 @@
   padding: 16px 4px;
   user-select: all;
 }
+.team-pass code.host-code {
+  font-size: clamp(12px, 3.75vw, 19px);
+}
 .team-pass .full {
   margin-top: 14px;
 }

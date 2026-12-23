@@ -85,6 +85,7 @@ async function createTestApi(t) {
       assert.equal(result.token, undefined);
     }
     if (!['/join', '/continue'].includes(path) || status >= 400) assert.equal(result.teamCode, undefined);
+    if (!['/create', '/continue'].includes(path) || status >= 400) assert.equal(result.hostCode, undefined);
     return result;
   };
   return { rooms, request };
@@ -137,6 +138,35 @@ test('lookup and join validate credentials before revealing team names and color
   assert.equal(snapshot.teams[0].id, joined.teamId);
   assert.ok(!JSON.stringify(snapshot).includes(joined.token));
   assert.ok(!JSON.stringify(rooms.get(serverId)).includes(joined.token));
+});
+
+test('a private host code restores the auctioneer without granting host access to team codes', async (t) => {
+  const { rooms, request } = await createTestApi(t);
+  const { serverId, hostCode, token } = await request('/create', 201, { body: { auctionSettings } });
+  assert.match(hostCode, /^HOST-[A-F0-9]{6}(-[A-Z0-9]{4}){4}$/);
+  const team = await request('/join', 200, {
+    body: { serverId, serverPassword: password, ownerName: 'Alice', teamName: 'Kings', color: '#001122' },
+  });
+  const snapshot = await request('/' + serverId, 200, { token: team.token });
+  const resume = (code, status = 200) => request('/continue', status, { body: { code, role: 'host' } });
+  await resume('HOST-' + serverId, 401);
+  await resume('HOST-' + team.teamCode, 401);
+  await resume(hostCode.slice(5), 401);
+  const participant = await resume(team.teamCode);
+  assert.equal(participant.role, 'participant');
+  assert.equal(participant.hostCode, undefined);
+  for (const data of [team, snapshot, participant, rooms.get(serverId)]) {
+    assert.ok(!JSON.stringify(data).includes(hostCode));
+    assert.ok(!JSON.stringify(data).includes(token));
+  }
+  const restored = await resume(hostCode.toLowerCase().replaceAll('-', ' '));
+  assert.equal(restored.serverId, serverId);
+  assert.equal(restored.hostCode, hostCode);
+  assert.equal(restored.role, 'host');
+  assert.equal(restored.token, token);
+  assert.equal((await authenticateRoom(serverId, restored.token)).role, 'host');
+  assert.equal(restored.teams[0].id, team.teamId);
+  assert.equal(rooms.get(serverId).roomSessions.length, 2);
 });
 
 test('a private team code resumes the same live team and stops working after removal', async (t) => {

@@ -31,25 +31,30 @@ export const issueSession = (server, role, teamId, token = randomBytes(32).toStr
   return token;
 };
 
-// The six-character prefix locates the room. The 16 private symbols add 80
-// random bits. Reusing the code restores the same revocable team session.
+// The room ID locates the auction. The 16 private symbols add 80 random bits.
+// Keep the original team format and bind host codes to a separate token domain.
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-export const readTeamCode = (value) => {
+export const readAccessCode = (value) => {
   if (typeof value !== 'string' || value.length > 64) return null;
-  const code = value.replace(/[\s-]/g, '').toUpperCase();
+  const compact = value.replace(/[\s-]/g, '').toUpperCase();
+  const host = compact.startsWith('HOST');
+  const code = host ? compact.slice(4) : compact;
   if (!/^[A-F0-9]{6}[2-9A-HJ-NP-Z]{16}$/.test(code)) return null;
   const serverId = code.slice(0, 6);
-  const teamCode = [serverId, ...code.slice(6).match(/.{4}/g)].join('-');
-  return { serverId, teamCode, token: digest('auctionxi:team:' + code) };
+  const formatted = [serverId, ...code.slice(6).match(/.{4}/g)].join('-');
+  return host
+    ? { serverId, hostCode: 'HOST-' + formatted, token: digest('auctionxi:host:' + code) }
+    : { serverId, teamCode: formatted, token: digest('auctionxi:team:' + code) };
 };
 
-export const issueTeamAccess = (server, teamId) => {
+export const issueAccess = (server, role, teamId) => {
+  const prefix = role === 'host' ? 'HOST-' : '';
   let access;
   do {
     const secret = Array.from(randomBytes(16), (byte) => alphabet[byte % 32]).join('');
-    access = readTeamCode(server.serverId + secret);
+    access = readAccessCode(prefix + server.serverId + secret);
   } while (server.roomSessions.some((session) => session.tokenHash === digest(access.token)));
-  issueSession(server, 'participant', teamId, access.token);
+  issueSession(server, role, teamId, access.token);
   return access;
 };
 

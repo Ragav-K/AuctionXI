@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, KeyRound, X } from 'lucide-react';
 import { useAuctionStore } from '../store/auctionStore';
 
-export function TeamCode({ code, name }: { code: string; name: string }) {
+export function AccessCode({ code, name, host }: { code: string; name: string; host: boolean }) {
+  const label = host ? 'host code' : 'team code';
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(() => useAuctionStore.getState().status === 'waiting');
+  const [revealed, setRevealed] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
@@ -19,7 +21,7 @@ export function TeamCode({ code, name }: { code: string; name: string }) {
       await navigator.clipboard.writeText(code);
       setFeedback('Copied');
     } catch {
-      setFeedback('Select the code above to copy it manually.');
+      setFeedback(host ? 'Show the host code and copy it manually.' : 'Select the code above to copy it manually.');
     }
   }
 
@@ -27,11 +29,12 @@ export function TeamCode({ code, name }: { code: string; name: string }) {
     <>
       <button
         className="icon-btn team-key"
-        title="Private team code"
-        aria-label="Show private team code"
+        title={`Private ${label}`}
+        aria-label={`Show private ${label}`}
         aria-haspopup="dialog"
         onClick={() => {
           setFeedback('');
+          setRevealed(false);
           setOpen(true);
         }}
       >
@@ -40,25 +43,37 @@ export function TeamCode({ code, name }: { code: string; name: string }) {
       {open && (
         <dialog
           className="card team-pass"
-          aria-labelledby="team-code-title"
+          aria-labelledby="access-code-title"
           ref={dialog}
           onCancel={() => setOpen(false)}
         >
           <div className="row spread">
-            <span className="eyebrow">
-              <KeyRound size={18} /> Private team code
+            <span className="eyebrow" id="access-code-title">
+              <KeyRound size={18} /> Private {label}
             </span>
             <button className="icon-btn" aria-label="Close" onClick={() => setOpen(false)}>
               <X size={18} />
             </button>
           </div>
-          <h2 id="team-code-title">{name}</h2>
+          <h2>{name}</h2>
           <p>
-            Save this code. On another device, choose <b>Continue auction</b> on the homepage and enter
-            it to return to your team.
+            Save this code. On another device, choose <b>Continue auction</b> on the homepage and enter it
+            to {host ? 'resume hosting' : 'return to your team'}.
           </p>
-          <code dir="ltr">{code}</code>
-          <p className="note warn">Keep it private. Anyone with this code can control your team.</p>
+          <code dir="ltr" className={host ? 'host-code' : undefined}>
+            {host && !revealed ? 'HOST-••••••-••••-••••-••••-••••' : code}
+          </code>
+          {host && (
+            <label className="row note">
+              <input type="checkbox" checked={revealed} onChange={(e) => setRevealed(e.target.checked)} />
+              Show host code
+            </label>
+          )}
+          <p className="note warn">
+            {host
+              ? 'Anyone with this code can host the auction. Share only the six-character room code.'
+              : 'Keep it private. Anyone with this code can control your team.'}
+          </p>
           <button className="primary full" onClick={copy}>
             {feedback === 'Copied' ? (
               <>
@@ -66,7 +81,7 @@ export function TeamCode({ code, name }: { code: string; name: string }) {
               </>
             ) : (
               <>
-                <Copy size={18} /> Copy team code
+                <Copy size={18} /> Copy {label}
               </>
             )}
           </button>

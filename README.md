@@ -58,9 +58,9 @@ To replace a player image locally, [add a portrait file](src/portraits/README.md
 
 ## Room access and deployment
 
-Each new team gets a private team code when it joins. Copy it or save a screenshot. The key icon in the room header shows it again. On another device open **Continue auction** and enter the entire code, including the six-character room prefix. This restores the existing team, purchases, lineup and current room phase without taking a new slot. It also works after bidding begins.
+Creating an auction gives the auctioneer a private host code starting with `HOST-`. Copy it from the private code dialog or reopen it with the key icon in the room header. On another device, open **Continue auction** and enter the full code to resume hosting at the current stage. Both devices retain control. Keep this code private and share only the six-character room code with new teams.
 
-The shared room code is for new teams. Keep the longer team code private because anyone who has it can act as that team. Closing a tab does not pause the auction or invalidate a saved code. Removing a team invalidates its code and sessions. The host does not get a team code.
+Each new team gets its own private team code when it joins. The same key icon and **Continue auction** option restore the team's purchases and lineup without taking a new slot. Anyone with the team code can act as that team. Closing a tab does not pause the auction or invalidate a saved code. Removing a team invalidates its code and sessions.
 
 The room lookup returns taken team names and colours after password verification. The join screen refreshes this list while owners choose a name. Creating or joining issues a private token scoped to a room and role. That tab can reconnect after a refresh. Exit offers a return link until the tab closes or the user enters another room. Use fresh rooms for the new catalogue. Older authenticated rooms preserve their original player IDs and pool.
 

@@ -14,18 +14,28 @@ export function ContinueAuction() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
-    const teamCode = code.replace(/[\s-]/g, '').toUpperCase();
-    if (!/^[A-F0-9]{6}[A-Z0-9]{16}$/.test(teamCode)) {
-      setError('Enter the full private team code, including the first six characters.');
+    const privateCode = code.replace(/[\s-]/g, '').toUpperCase();
+    if (!/^(?:HOST)?[A-F0-9]{6}[2-9A-HJ-NP-Z]{16}$/.test(privateCode)) {
+      setError('Enter the full private host or team code you saved from the key icon.');
       return;
     }
     setLoading(true);
     setError('');
     try {
-      const server = await continueAuctionApi(teamCode);
+      const server = await continueAuctionApi(privateCode);
+      const { enterRoom } = useAuctionStore.getState();
+      if (server.role === 'host') {
+        enterRoom(server, {
+          role: 'host',
+          name: server.auctionSettings.serverName || 'Auctioneer',
+          teamName: '',
+          color: '#ffffff',
+        });
+        return;
+      }
       const team = server.teams.find((t) => t.id === server.teamId);
       if (!team) throw new Error('This team is no longer in the room.');
-      useAuctionStore.getState().enterRoom(server, {
+      enterRoom(server, {
         role: 'participant',
         name: team.owner,
         teamName: team.name,
@@ -46,16 +56,16 @@ export function ContinueAuction() {
   return (
     <FormPage
       title="Continue auction"
-      subtitle="Use the private code you saved when you joined to reopen your team on this device."
+      subtitle="Enter your private code to resume hosting or return to your team on this device."
     >
       <form onSubmit={submit}>
         <Field
-          label="Private team code"
+          label="Private host or team code"
           type={show ? 'text' : 'password'}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          placeholder="Type or paste your team code"
+          placeholder="Type or paste your private code"
           value={code}
           onChange={(e) => {
             setCode(e.target.value);
@@ -71,7 +81,7 @@ export function ContinueAuction() {
         </label>
         {error && <p role="alert">{error}</p>}
         <button className="primary full" disabled={loading}>
-          {loading ? 'Restoring team…' : 'Continue auction'} <ArrowRight />
+          {loading ? 'Restoring auction…' : 'Continue auction'} <ArrowRight />
         </button>
         <p className="note">
           Only have a six-character room code?{' '}

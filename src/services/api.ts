@@ -1,4 +1,4 @@
-import type { RoomAdmission } from '../types/auction';
+import type { RoomAdmission, UserProfile } from '../types/auction';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
@@ -39,8 +39,11 @@ export const createServerApi = (payload: Record<string, unknown>) =>
 export const joinServerApi = (payload: Record<string, unknown>) =>
   request<RoomAdmission>('/api/server/join', { method: 'POST', body: payload });
 
-export const continueAuctionApi = (teamCode: string) =>
-  request<RoomAdmission>('/api/server/continue', { method: 'POST', body: { teamCode } });
+export const continueAuctionApi = (code: string) =>
+  request<RoomAdmission & Pick<UserProfile, 'role'>>('/api/server/continue', {
+    method: 'POST',
+    body: { code },
+  });
 
 export const lookupRoomApi = (serverId: string, serverPassword: string) =>
   request<{ colors: string[]; teamNames: string[] }>('/api/server/lookup', {

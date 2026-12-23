@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { ServerModel } from '../models/Server.js';
-import { publicServer, hashRoomPassword, verifyRoomPassword, issueSession, issueTeamAccess } from '../services/roomAuth.js';
+import { publicServer, hashRoomPassword, verifyRoomPassword, issueAccess } from '../services/roomAuth.js';
 
 import { loadPlayers, groupByRole, playerRoles, roomPlayers } from '../services/playerCatalog.js';
 import {
@@ -299,9 +299,9 @@ export const createServer = async (req, res, next) => {
       currentAuction: buildEmptyAuctionState(),
     });
 
-    const token = issueSession(server, 'host');
+    const { token, hostCode } = issueAccess(server, 'host');
     await server.save();
-    return res.status(201).json({ ...publicServer(server), token });
+    return res.status(201).json({ ...publicServer(server), token, hostCode });
   } catch (error) {
     if (error instanceof RuleError) return res.status(400).json({ message: error.message });
     return next(error);
@@ -378,7 +378,7 @@ export const joinServer = async (req, res, next) => {
         server.auctionRules?.roleRules
       )
     );
-    const { token, teamCode } = issueTeamAccess(server, teamId);
+    const { token, teamCode } = issueAccess(server, 'participant', teamId);
     await server.save();
     return res.status(200).json({ ...publicServer(server), token, teamId, teamCode });
   } catch (error) {

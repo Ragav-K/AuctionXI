@@ -5,7 +5,7 @@ import { useAuctionStore } from '../store/auctionStore';
 import { emitFinishAuction, emitFinalizeLineups } from '../hooks/useAuctionSocket';
 import { Attribution, Brand, Portrait } from './shared';
 import { Lobby, RoomCode } from './Lobby';
-import { TeamCode } from './TeamCode';
+import { AccessCode } from './AccessCode';
 import { PlayerPool } from './PlayerPool';
 import { MySquadCard } from './MySquadCard';
 import { LeaderboardPanel } from './LeaderboardPanel';
@@ -104,9 +104,11 @@ export function AuctionRoom() {
     serverId,
     tradeOffers,
     secretBid,
+    hostCode,
     teamCode,
   } = useAuctionStore();
   const host = user?.role === 'host';
+  const privateCode = host ? hostCode : teamCode;
   const mine = teams.find((team) => team.id === user?.teamId);
   const finished = status === 'finished',
     trading = status === 'trading',
@@ -181,7 +183,9 @@ export function AuctionRoom() {
             ) : (
               serverId && <RoomCode />
             )}
-            {teamCode && !host && <TeamCode code={teamCode} name={user.teamName} />}
+            {privateCode && user && (
+              <AccessCode code={privateCode} name={host ? user.name : user.teamName} host={host} />
+            )}
             <button
               className="icon-btn"
               aria-label="Exit room"
