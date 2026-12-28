@@ -234,13 +234,13 @@ export function TradingWindow() {
           <h1 className="display">Trading window</h1>
           <p className="muted" role="status">
             {active.length} of {eligible.length} teams trading ·{' '}
-            {auctionSettings.rankingMode === 'lineup' ? 'XI review' : 'Final rankings'} next
+            {auctionSettings.rankingMode === 'lineup' ? 'Lineup review' : 'Final rankings'} next
           </p>
         </div>
         <div className="row actions">
           {!host && (
             <Link className="text-link" to="/auction/squad">
-              Edit playing XI
+              Edit lineup
             </Link>
           )}
           {(host || canTrade) && <FinishButton host={host} remaining={active.length} />}

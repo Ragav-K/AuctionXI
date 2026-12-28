@@ -76,8 +76,8 @@ export const publicServer = (server) => {
   delete auctionSettings.serverPassword;
   // Never send sealed amounts or individual passes in public HTTP/socket snapshots.
   if (currentAuction?.secretBid) {
-    const { id, eligibleTeamIds, responses } = currentAuction.secretBid;
-    currentAuction.secretBid = { id, eligibleTeamIds, responseCount: responses.length };
+    const { id, tieBreak, eligibleTeamIds, responses } = currentAuction.secretBid;
+    currentAuction.secretBid = { id, tieBreak, eligibleTeamIds, responseCount: responses.length };
   }
   auctionSettings.noTeamLimit ??= (auctionRules?.teams ?? auctionSettings.teamCount ?? auctionSettings.maxTeams) === 0;
   if (currentAuction?.auctionStatus === 'running' && currentAuction.endsAt) {

@@ -278,7 +278,7 @@ export const PlayerPool = memo(function PlayerPool({
               Available only
             </label>
           )}
-          <span>AI Peak</span>
+          <span>Points</span>
         </div>
         <div className="player-list" ref={list}>
           <PlayerRows players={poolView} selected={selected?.id} pick={setId} />

@@ -330,7 +330,8 @@ test('invalid team, squad, budget or ranking settings fail creation before savin
   const base = { teams: 2, playersPerTeam: 2, roleRules: { batsmen: 1 } };
   for (const invalid of [
     { teams: 2.5 }, { teams: 0 }, { maxForeignPlayers: -1 }, { budget: 0 }, { budget: 0.005 },
-    { roleRules: { batsmen: 2 } }, { noTeamLimit: 'true' }, { rankingMode: 'unknown' }, { rankingMode: 'lineup' },
+    { roleRules: { batsmen: 2 } }, { noTeamLimit: 'true' }, { rankingMode: 'unknown' },
+    { pointsMode: 'invalid' }, { secretBidding: 'true' },
   ]) {
     const body = { auctionSettings: { ...base, ...invalid } };
     const result = await createServer({ body }, response, (error) => { throw error; });

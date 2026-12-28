@@ -1,3 +1,4 @@
+import { fitIndex } from '../../server/services/standings.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeftRight, ArrowRight, Check, CirclePlus, Send, X } from 'lucide-react';
 import { MAX_PENDING_TRADES, projectTrade, tradeError } from '../../server/services/trading.js';
@@ -44,7 +45,7 @@ export function ScoreChange({ team, give, get }: { team: Team; give: Player; get
   const position = team.lineup?.indexOf(give.id) ?? -1;
   return (
     <span className="swap-score">
-      {xi ? 'Your XI score' : 'Your points'} <b>{before}</b>
+      {xi ? 'Your lineup score' : 'Your points'} <b>{before}</b>
       <ArrowRight size={15} />
       <b>{after}</b>
       {delta !== 0 && (
@@ -60,7 +61,7 @@ export function ScoreChange({ team, give, get }: { team: Team; give: Player; get
             : get.name +
               ' at No. ' +
               (position + 1) +
-              (get.fit ? ' · ' + get.fit[position] + '% fit' : '')}
+              (get.fit ? ' · ' + get.fit[fitIndex(position, team.lineup!.length)] + '% fit' : '')}
         </small>
       )}
     </span>

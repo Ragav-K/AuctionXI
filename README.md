@@ -1,6 +1,6 @@
 # AuctionXI
 
-A live IPL auction for friends, built with React, TypeScript, Vite, Express, MongoDB and Socket.IO. The host chooses players and controls sales. Each owner bids from their own phone or browser tab and can set a playing XI during the auction.
+A live IPL auction for friends, built with React, TypeScript, Vite, Express, MongoDB and Socket.IO. The host chooses players and controls sales. Each owner bids from their own phone or browser tab and can set a lineup during the auction.
 
 ## Run locally
 
@@ -28,7 +28,7 @@ In two terminals run `npm --prefix server run dev` and `npm run dev`. Open [Auct
 4. Search **Players**, choose any role and select a profile. Prices use crores, with precision to one lakh. The minimum base is ₹0.01 Cr. The minimum raise is ₹0.10 Cr. The server checks budget, role and overseas limits.
 5. Timed rounds close 30 seconds after the last bid. Hosts can close early or choose manual rounds at setup. Players with no bids remain available. Between rounds, the host can finish sales. They also close when no team can make a legal purchase.
 
-At 10% of the starting purse (₹10 Cr for ₹100 Cr), the first public bid at or above the threshold opens **Secret bidding**. Each eligible owner, including the leader, can submit one higher amount in whole lakhs or pass. The public bid stays binding. The highest amount wins, with equal offers settled in submission order. This phase lasts up to 30 seconds even in manual rooms and ends as soon as all eligible teams respond.
+When secret bidding is enabled (default), at 10% of the starting purse (₹10 Cr for ₹100 Cr), the first public bid at or above the threshold opens **Secret bidding**. Each eligible owner, including the leader, can submit one higher amount in whole lakhs or pass. The public bid stays binding. The highest amount wins, with only tied leaders eligible for a fresh 15-second round above the tied price. Repeat for further ties. If no one raises in a tie-break, draw randomly among those leaders at their tied price. The initial phase lasts up to 30 seconds even in manual rooms and ends as soon as all eligible teams respond.
 
 ## Trade players
 
@@ -36,17 +36,19 @@ When the last sale fills every eligible squad, the room opens **Trades** automat
 
 1. Choose a partner, a player to give and a player to receive. The preview shows your score with the incoming player in the outgoing player's position. Swaps must preserve both squads' roles, wicketkeeper and overseas limits.
 2. Send the offer. Only the two owners see it. You can withdraw a pending offer, and the recipient can decline or accept. Each team can have up to ten outgoing offers at once.
-3. Acceptance immediately swaps both players, including their XI or reserve places. The original purchase prices stay with the players and neither purse changes. The server updates scores and expires conflicting offers. Everyone can see the latest 50 completed swaps in Standings.
-4. Select **Finish trading** to opt out and expire your open offers. This is final. When fewer than two teams are still trading, the room advances to final rankings or XI review. The auctioneer can also **Close trading** for everyone, for example if an owner disconnects.
+3. Acceptance immediately swaps both players, including their lineup positions. The original purchase prices stay with the players and neither purse changes. The server updates scores and expires conflicting offers. Everyone can see the latest 50 completed swaps in Standings.
+4. Select **Finish trading** to opt out and expire your open offers. This is final. When fewer than two teams are still trading, the room advances to final rankings or lineup review. The auctioneer can also **Close trading** for everyone, for example if an owner disconnects.
 
 ## Play and rank
 
-Owners can edit their playing XI from **My squad** or their own row in **Standings** during bidding, trading and XI review, including after opting out while trading is still open. Choosing an occupied position swaps the players. New purchases fill the first empty position and then join the reserves. A trade replaces the outgoing player in their current position when accepted. Auto-pick XI finds the highest scoring assignment from the entire squad, including reserves.
+Choose Best IPL match (AI Peak, default) or Overall IPL. Overall compares role peers using 60% career output percentile and 40% adjusted rate percentile. Output is runs plus 22 per wicket. Divide by matches plus ten for the adjusted rate.
 
-- **Total points** adds each purchased player's AI Peak. This is the default. Lineups lock automatically when final results appear.
-- **AI Playing XI** requires squads of at least 11. Each starter earns `peak × (0.5 + 0.5 × fit / 100)`. Empty positions and reserves earn zero. The server sums before rounding to two decimals. After review, the host selects **Lock rankings** to freeze all lineups and scores.
+Owners can edit their lineup from **My squad** or their own row in **Standings** during bidding, trading and lineup review, including after opting out while trading is still open. Choosing an occupied position swaps the players. New purchases fill the first empty position and continue until every squad position is filled. A trade replaces the outgoing player in their current position when accepted. Auto-pick finds the highest scoring assignment from the entire squad.
 
-Teams with the same score in the selected mode share a rank. All eligible teams tied for first are joint winners. If two teams share first, the next team places third. The final standings show every rank, total points and each squad. XI rooms also show the position-adjusted score.
+- **Total points** adds each purchased player’s rating. This is the default. Lineups lock automatically when final results appear.
+- **Lineup fit** scores all positions in new rooms, using the squad size. Keep the first two openers and scale the remaining batting positions across the IPL order. Each occupied position earns rating × (0.5 + 0.5 × fit / 100). The host locks rankings after review.
+
+Teams with the same score in the selected mode share a rank. All eligible teams tied for first are joint winners. If two teams share first, the next team places third. The final standings show every rank, total points and each squad. Lineup rooms also show the position-adjusted score.
 
 ## Data and photos
 

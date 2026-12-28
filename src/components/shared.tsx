@@ -1,3 +1,4 @@
+import { useAuctionStore } from '../store/auctionStore';
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { ArrowLeft, ArrowUpRight, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -124,10 +125,11 @@ export function Portrait({ player, large = false }: { player: Player; large?: bo
 }
 
 export function PeakBadge({ player }: { player: Player }) {
+  const overall = useAuctionStore((s) => s.auctionSettings.pointsMode === 'overall');
   return (
     <div className="score">
       <span>
-        <Sparkles size={16} strokeWidth={2.5} /> AI Peak <strong>{player.points ?? '–'}</strong>
+        <Sparkles size={16} strokeWidth={2.5} /> {overall ? 'Overall IPL' : 'AI Peak'} <strong>{player.points ?? '–'}</strong>
       </span>
     </div>
   );
@@ -144,6 +146,7 @@ export function peakLine(peak: PeakMatch) {
 }
 
 export function PlayerEvidence({ player }: { player: Player }) {
+  const overall = useAuctionStore((s) => s.auctionSettings.pointsMode === 'overall');
   const { peak, stats } = player;
   return (
     <div className="evidence">
@@ -182,11 +185,14 @@ export function PlayerEvidence({ player }: { player: Player }) {
         </div>
       )}
       <details>
-        <summary>How AI Peak works</summary>
+        <summary>{overall ? 'How overall points work' : 'How AI Peak works'}</summary>
+        {overall ? (
+          <p>Each wicket counts as 22 runs. We compare players in the same role, weighting their career total percentile by 60% and their rate percentile by 40%. The rate divides output by matches plus ten to limit small samples.</p>
+        ) : (
         <p>
           Our model learns from IPL Player of the Match awards. It scores each appearance using batting,
           bowling and fielding figures. The highest match rating sets the player’s points out of 100.
-        </p>
+        </p>)}
       </details>
     </div>
   );

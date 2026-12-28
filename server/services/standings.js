@@ -1,8 +1,12 @@
 export const LINEUP_SIZE = 11;
 
-export const lineupError = (players, lineup) => {
-  if (!Array.isArray(lineup) || lineup.length !== LINEUP_SIZE) {
-    return 'Choose exactly 11 positions';
+// Preserve the two openers and distribute the other slots over the IPL batting order.
+export const fitIndex = (index, size) => index < 2 ? index :
+  size === 3 ? 10 : 2 + Math.round((index - 2) * 8 / (size - 3));
+
+export const lineupError = (players, lineup, size = LINEUP_SIZE) => {
+  if (!Array.isArray(lineup) || lineup.length !== size) {
+    return 'Choose exactly ' + size + ' positions';
   }
   const remaining = new Set(players.map((player) => player.id));
   for (const id of lineup) {
@@ -10,7 +14,7 @@ export const lineupError = (players, lineup) => {
       return 'Use each player from your own squad at most once';
     }
   }
-  if (players.length - remaining.size !== Math.min(players.length, LINEUP_SIZE)) {
+  if (players.length - remaining.size !== Math.min(players.length, size)) {
     return 'Fill all available positions before saving the lineup';
   }
   return null;
@@ -18,9 +22,9 @@ export const lineupError = (players, lineup) => {
 
 // Preserve manual positions across sales and reconnects. A purchase takes
 // the first vacancy, then joins the reserves once the XI is full.
-const updateLineup = (team) => {
+const updateLineup = (team, size) => {
   const unassigned = new Map(team.players.map((player) => [player.id, player]));
-  const starters = Array.from({ length: LINEUP_SIZE }, (_, index) => {
+  const starters = Array.from({ length: size }, (_, index) => {
     const id = team.lineup?.[index];
     const player = unassigned.get(id);
     unassigned.delete(id);
@@ -33,10 +37,10 @@ const updateLineup = (team) => {
     if (!player) return null;
     // Earn half the peak plus the other half scaled by fit. Older profiles
     // have no fit data, so their peak counts in full in any position.
-    weighted += (player.points ?? 0) * (100 + (player.fit?.[index] ?? 100));
+    weighted += (player.points ?? 0) * (100 + (player.fit?.[fitIndex(index, size)] ?? 100));
     return player.id;
   });
-  if (team.lineup?.length !== LINEUP_SIZE || lineup.some((id, index) => id !== team.lineup[index])) {
+  if (team.lineup?.length !== size || lineup.some((id, index) => id !== team.lineup[index])) {
     team.lineup = lineup;
   }
   // Round once for the entire XI. One weighted unit is half a hundredth.
@@ -54,7 +58,7 @@ export const roleKey = (player) => {
   return null;
 };
 
-export const updateTeamMetrics = (team, rules = {}) => {
+export const updateTeamMetrics = (team, rules = {}, size = team.lineup?.length || LINEUP_SIZE) => {
   const totals = {
     batsmenCount: 0,
     bowlersCount: 0,
@@ -71,7 +75,7 @@ export const updateTeamMetrics = (team, rules = {}) => {
     totals.totalPoints += player.points ?? 0;
   }
   totals.batsmenCount -= Math.min(totals.wicketkeepersCount, 1);
-  updateLineup(team);
+  updateLineup(team, size);
   // Preserve eliminations in older rooms. New bids cannot exceed a role cap.
   team.isEliminated = Boolean(team.isEliminated) ||
     totals.batsmenCount > rules.batsmen ||
@@ -82,7 +86,7 @@ export const updateTeamMetrics = (team, rules = {}) => {
 
 export const updateAllTeamMetrics = (server) => {
   const rules = server.auctionRules?.roleRules ?? server.auctionSettings?.roleRules;
-  server.teams.forEach((team) => updateTeamMetrics(team, rules));
+  server.teams.forEach((team) => updateTeamMetrics(team, rules, server.auctionSettings?.lineupSize));
   return server;
 };
 

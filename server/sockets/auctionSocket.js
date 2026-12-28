@@ -74,6 +74,11 @@ export const initAuctionSocket = (io) => {
 
   const publishResult = ({ server, resolution, leaderboard }) => {
     const { serverId } = server;
+    if (!resolution && server.currentAuction?.secretBid) {
+      broadcast(server);
+      syncClock(server);
+      return;
+    }
     stopClock(serverId);
     const { currentAuction } = broadcast(server);
     const room = io.to(serverId);
@@ -236,6 +241,7 @@ export const initAuctionSocket = (io) => {
       });
       if (result.resolution) return publishResult(result);
       broadcast(result.server);
+      syncClock(result.server);
       sendSecretReceipt(io.to(teamChannel(serverId, teamId)), result.server, teamId);
     });
 

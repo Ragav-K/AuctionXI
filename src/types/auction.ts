@@ -85,6 +85,8 @@ export interface AuctionRules {
 
 export interface AuctionSettings {
   noTeamLimit?: boolean;
+  secretBidding?: boolean;
+  pointsMode?: 'peak' | 'overall';
   rankingMode?: 'points' | 'lineup';
   serverName: string;
   totalBudget: number;
@@ -118,7 +120,7 @@ export interface AuctionBid {
 }
 
 export interface CurrentAuction {
-  secretBid?: { id: string; eligibleTeamIds: string[]; responseCount: number };
+  secretBid?: { id: string; tieBreak?: boolean; eligibleTeamIds: string[]; responseCount: number };
   currentPlayer: Player | null;
   currentBid: number;
   basePrice: number;

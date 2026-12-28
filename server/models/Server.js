@@ -37,6 +37,9 @@ const auctionSettingsSchema = new mongoose.Schema(
   {
     teamCount: Number,
     noTeamLimit: Boolean,
+    secretBidding: { type: Boolean, default: true },
+    pointsMode: { type: String, enum: ['peak', 'overall'], default: 'peak' },
+    lineupSize: Number,
     rankingMode: { type: String, enum: ['points', 'lineup'], default: 'points' },
     budget: Number,
     maxPlayers: Number,
@@ -72,6 +75,7 @@ const bidEntrySchema = new mongoose.Schema(
 
 const secretBidSchema = new mongoose.Schema({
   id: { type: String, required: true },
+  tieBreak: Boolean,
   eligibleTeamIds: [String],
   responses: [{ _id: false, teamId: String, amount: { type: Number, default: null } }],
 }, { _id: false });

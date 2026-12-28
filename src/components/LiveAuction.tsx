@@ -17,7 +17,7 @@ function Countdown() {
   return (
     <div
       className={'clock' + (timer <= 5 ? ' urgent' : '')}
-      style={{ background: 'conic-gradient(currentColor ' + timer * 12 + 'deg, #273447 0)' }}
+      style={{ background: 'conic-gradient(currentColor ' + timer * (secretBid?.tieBreak ? 24 : 12) + 'deg, #273447 0)' }}
     >
       <span>
         {timer}
@@ -52,10 +52,10 @@ function SecretBidding() {
   return (
     <div className="sealed">
       <span className="eyebrow">
-        <LockKeyhole size={15} /> Secret bidding
+        <LockKeyhole size={15} /> {secretBid.tieBreak ? 'Secret tie-break · 15s' : 'Secret bidding'}
       </span>
       <p className="sealed-price">
-        {highestBidder ? 'Last public bid' : 'Base price'} <b>{money(currentBid)}</b>
+        {secretBid.tieBreak ? 'Tied highest bid' : highestBidder ? 'Last public bid' : 'Base price'} <b>{money(currentBid)}</b>
       </p>
       {leading && <p className="note">Your public bid stands even if you pass.</p>}
       {secretResponse ? (
@@ -72,7 +72,7 @@ function SecretBidding() {
           }}
         >
           <label className="field">
-            <span>Your final bid (Cr) · Min {money(min)}</span>
+            <span>Your private bid (Cr) · Min {money(min)}</span>
             <input
               type="number"
               inputMode="decimal"
@@ -110,8 +110,9 @@ function SecretBidding() {
         {secretBid.responseCount} of {secretBid.eligibleTeamIds.length} teams responded
       </p>
       <p className="note">
-        One private bid per team. Highest bid wins when everyone responds or time runs out. The first bid
-        wins a tie.
+        {secretBid.tieBreak
+          ? 'Only tied leaders can raise. Another tie repeats the round. If nobody raises, a draw decides at the tied price.'
+          : 'Highest bid wins. Tied leaders get 15 seconds to bid above the tied price.'}
       </p>
     </div>
   );
@@ -197,7 +198,7 @@ export function BidDock() {
       <Link to="/auction/live" className="player-name">
         <b>{currentPlayer.name}</b>
         <small>
-          {money(currentBid)} · {highestBidder?.name || 'Base price'}
+          {money(currentBid)} · {secretBid?.tieBreak ? 'Tied bid' : highestBidder?.name || 'Base price'}
         </small>
       </Link>
       {(auctionSettings.autoTimer || secretBid) && <b className="lime">{timer}s</b>}
@@ -262,7 +263,7 @@ export function LiveAuction() {
                 )}
               </div>
               <BidButtons key={player.id} />
-              {threshold > 0 && <p className="note">Secret bidding starts at {money(threshold)}.</p>}
+              {auctionSettings.secretBidding !== false && threshold > 0 && <p className="note">Secret bidding starts at {money(threshold)}.</p>}
             </>
           )}
           <div className="bid-meta row spread">

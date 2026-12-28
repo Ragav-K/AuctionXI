@@ -1,6 +1,7 @@
+import { fitIndex } from '../../server/services/standings.js';
 import type { Player } from '../types/auction';
 
-export const positions = [
+const labels = [
   'Opener',
   'Opener',
   'One down',
@@ -23,42 +24,58 @@ export function place(lineup: Lineup, playerId: string, index: number) {
   return next;
 }
 
-export function fitValue(player: Player, index: number) {
-  return (player.points ?? 0) * (100 + (player.fit?.[index] ?? 100));
+export function fitValue(player: Player, index: number, size = labels.length) {
+  return (player.points ?? 0) * (100 + (player.fit?.[fitIndex(index, size)] ?? 100));
 }
 
-// Keep the best assignment for each set of occupied positions. Descending masks
-// prevent reusing a player. At most 2^11 states, even with a large bench.
-export function bestXI(squad: Player[]): Lineup {
-  const size = positions.length;
-  const states = 1 << size;
-  const scores = new Float64Array(states).fill(-1);
-  const choices: Lineup[] = new Array(states);
-  scores[0] = 0;
-  choices[0] = Array(size).fill(null);
-  for (const player of squad) {
-    for (let mask = states - 2; mask >= 0; mask--) {
-      if (scores[mask] < 0) continue;
-      for (let index = 0; index < size; index++) {
-        const bit = 1 << index;
-        if (mask & bit) continue;
-        const target = mask | bit,
-          score = scores[mask] + fitValue(player, index);
-        if (score > scores[target]) {
-          scores[target] = score;
-          choices[target] = [...choices[mask]];
-          choices[target][index] = player.id;
+
+export const positionLabels = (size: number) =>
+  Array.from({ length: size }, (_, i) => labels[fitIndex(i, size)]);
+
+// Hungarian assignment with empty positions allowed. Minimize negative points
+// in polynomial time so auto-pick also works for squads larger than 31.
+export function bestXI(squad: Player[], size = labels.length): Lineup {
+  const rows = squad.length;
+  const cols = Math.max(size, rows);
+  const u = Array(rows + 1).fill(0);
+  const v = Array(cols + 1).fill(0);
+  const assigned = Array(cols + 1).fill(0);
+  const previous = Array(cols + 1).fill(0);
+  for (let i = 1; i <= rows; i++) {
+    assigned[0] = i;
+    let j = 0;
+    const slack = Array(cols + 1).fill(Infinity);
+    const used = Array(cols + 1).fill(false);
+    do {
+      used[j] = true;
+      const row = assigned[j];
+      let delta = Infinity, next = 0;
+      for (let k = 1; k <= cols; k++) {
+        if (used[k]) continue;
+        const cost = k > size ? 0 : -fitValue(squad[row - 1], k - 1, size);
+        const reduced = cost - u[row] - v[k];
+        if (reduced < slack[k]) {
+          slack[k] = reduced;
+          previous[k] = j;
+        }
+        if (slack[k] < delta) {
+          delta = slack[k];
+          next = k;
         }
       }
-    }
+      for (let k = 0; k <= cols; k++) {
+        if (used[k]) {
+          u[assigned[k]] += delta;
+          v[k] -= delta;
+        } else slack[k] -= delta;
+      }
+      j = next;
+    } while (assigned[j]);
+    do {
+      const prev = previous[j];
+      assigned[j] = assigned[prev];
+      j = prev;
+    } while (j);
   }
-  // Prefer earlier positions for tied scores (first opener before second).
-  // A zero-point player still needs a position when the XI is incomplete.
-  const best = Math.max(...scores);
-  const required = Math.min(size, squad.length);
-  return choices[
-    scores.findIndex(
-      (score, mask) => score === best && choices[mask].filter(Boolean).length === required
-    )
-  ];
+  return assigned.slice(1, size + 1).map((row) => squad[row - 1]?.id ?? null);
 }

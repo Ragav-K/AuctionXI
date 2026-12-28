@@ -313,3 +313,28 @@ test('unlimited rooms accept more teams, and lobby removal revokes access and fr
   assert.notEqual(replacement.token, a.token);
   await request('/' + serverId, 401, { token: a.token });
 });
+
+test('custom lineup rooms use career scores and can disable secret bidding', async (t) => {
+  const { request, rooms } = await createTestApi(t);
+  for (const size of [7, 15]) {
+    const { serverId } = await request('/create', 201, { body: { auctionSettings: {
+      ...auctionSettings, rankingMode: 'lineup', playersPerTeam: size, secretBidding: false,
+      pointsMode: 'overall', roleRules: { batsmen: size - 3, bowlers: 1, allRounders: 1 },
+    } } });
+    const join = (teamName, color) => request('/join', 200, {
+      body: { serverId, serverPassword: password, ownerName: teamName, teamName, color },
+    });
+    const team = await join('Red', '#123456');
+    await join('Blue', '#abcdef');
+    assert.equal(team.teams[0].lineup.length, size);
+    const { playerPool } = await request('/' + serverId, 200, { token: team.token });
+    const peaks = new Map((await loadPlayers()).map(p => [p.id, p.points]));
+    const player = playerPool.find(p => !p.isForeign && p.role === 'Bowler' && p.points !== peaks.get(p.id));
+    const playerId = player.id;
+    await selectAuctionPlayer({ serverId, playerId, basePrice: 1 });
+    await applyBid({ serverId, teamId: team.teamId, playerId, amount: 10 });
+    const current = rooms.get(serverId).currentAuction;
+    assert.equal(current.secretBid, undefined);
+    assert.equal(current.currentPlayer.points, player.points);
+  }
+});

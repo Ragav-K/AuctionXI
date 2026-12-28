@@ -794,3 +794,16 @@ input[type='checkbox'] {
     width: 8vw;
   }
 }
+
+.secret-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.secret-setting .switch { margin: 0; }
+.secret-setting .secret-info { color: var(--lime); }
+#secret-help { grid-column: 1 / -1; }
+@media (hover: hover) {
+  .secret-info:hover + #secret-help { display: block; }
+}

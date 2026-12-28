@@ -50,8 +50,8 @@ function RoundBreak() {
         <p className="muted">
           {review
             ? host
-              ? 'Locking rankings makes every playing XI and the results final.'
-              : 'You can change your playing XI until the auctioneer locks the rankings.'
+              ? 'Locking rankings makes every lineup and the results final.'
+              : 'You can change your lineup until the auctioneer locks the rankings.'
             : host
               ? 'Choose another player or close bidding.'
               : 'Waiting for the auctioneer to start the next round.'}

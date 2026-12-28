@@ -19,7 +19,7 @@ export function LeaderboardPanel() {
     <section className="standings">
       <div className="row spread">
         <h1 className="display">{final ? 'Final rankings' : 'Standings'}</h1>
-        <span className="tag">{xi ? 'AI Playing XI' : 'Total points'}</span>
+        <span className="tag">{xi ? 'Lineup fit' : 'Total points'}</span>
       </div>
       {final && !winners.length && (
         <p className="empty">
@@ -49,7 +49,7 @@ export function LeaderboardPanel() {
                   <h2 className="display">{winner.name}</h2>
                   <p>
                     <b className="lime">{xi ? winner.lineupPoints : winner.totalPoints}</b>{' '}
-                    {xi ? 'XI score' : 'points'} · {winner.players.length}{' '}
+                    {xi ? 'Lineup score' : 'points'} · {winner.players.length}{' '}
                     {winner.players.length === 1 ? 'player' : 'players'}
                     {winner.owner !== winner.name && ' · ' + winner.owner}
                   </p>
@@ -74,9 +74,9 @@ export function LeaderboardPanel() {
       <p className="muted">
         {xi
           ? final
-            ? 'Playing XIs and rankings are locked.'
-            : 'XI scores and rankings update whenever owners change their playing XI.'
-          : 'Total points add up every player’s AI Peak.'}{' '}
+            ? 'Lineups and rankings are locked.'
+            : 'Lineup scores and rankings update whenever owners change their lineup.'
+          : 'Total points add up each player’s rating.'}{' '}
         Select a team to see its squad.
       </p>
       <div className={'card table' + (canRemove ? ' removable' : '') + (xi ? ' by-xi' : '')}>
@@ -86,7 +86,7 @@ export function LeaderboardPanel() {
           <span className="optional">Squad</span>
           <span className="optional">Purse left</span>
           <span>Total pts</span>
-          {xi && <span>XI score</span>}
+          {xi && <span>Lineup score</span>}
         </div>
         {ranked.map((team) => (
           <article

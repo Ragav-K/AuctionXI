@@ -1,10 +1,11 @@
+import { randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { ServerModel } from '../models/Server.js';
 import { publicServer, hashRoomPassword, verifyRoomPassword, issueAccess } from '../services/roomAuth.js';
 
 import { loadPlayers, groupByRole, playerRoles, roomPlayers } from '../services/playerCatalog.js';
 import {
-  isWicketkeeper, LINEUP_SIZE, lineupError, roleKey, updateTeamMetrics, updateAllTeamMetrics,
+  isWicketkeeper, lineupError, roleKey, updateTeamMetrics, updateAllTeamMetrics,
 } from '../services/standings.js';
 import { MAX_PENDING_TRADES, projectTrade, tradeError } from '../services/trading.js';
 
@@ -259,8 +260,9 @@ export const createServer = async (req, res, next) => {
       ...(req.body.auctionRules ?? {}),
     });
 
-    if (rankingMode === 'lineup' && normalizedRules.playersPerTeam < LINEUP_SIZE) {
-      throw new RuleError('Lineup ranking requires at least 11 players per team');
+    const { secretBidding = true, pointsMode = 'peak' } = auctionSettings;
+    if (typeof secretBidding !== 'boolean' || !['peak', 'overall'].includes(pointsMode)) {
+      throw new RuleError('Choose valid bidding and scoring options');
     }
     // Zero is the persisted no-limit marker. Check whether at least one squad
     // is feasible, since the final number of entrants is unknown.
@@ -273,6 +275,9 @@ export const createServer = async (req, res, next) => {
       serverName: serverName.trim(),
       noTeamLimit,
       rankingMode,
+      secretBidding,
+      pointsMode,
+      lineupSize: normalizedRules.playersPerTeam,
       serverPassword: await hashRoomPassword(serverPassword),
       publicServer: auctionSettings.publicServer === true,
       teamCount: normalizedRules.teams,
@@ -375,7 +380,7 @@ export const joinServer = async (req, res, next) => {
           players: [],
           id: teamId,
         },
-        server.auctionRules?.roleRules
+        server.auctionRules?.roleRules, server.auctionSettings.lineupSize
       )
     );
     const { token, teamCode } = issueAccess(server, 'participant', teamId);
@@ -465,7 +470,7 @@ export const applyBid = async ({ serverId, teamId, playerId, amount }) => {
   server.currentAuction.bidHistory = server.currentAuction.bidHistory.slice(0, 10);
   // Use the original room budget, never a team's diminishing purse.
   const budgetLakhs = toLakhs(server.auctionSettings.budget ?? server.auctionSettings.totalBudget);
-  if (budgetLakhs > 0 && amountLakhs >= Math.ceil(budgetLakhs / 10)) {
+  if (server.auctionSettings.secretBidding !== false && budgetLakhs > 0 && amountLakhs >= Math.ceil(budgetLakhs / 10)) {
     const round = server.currentAuction;
     const eligibleTeamIds = server.teams
       .filter((team) => !purchaseError(server, team, round.currentPlayer, amountLakhs + 1))
@@ -522,12 +527,25 @@ const resolveRound = async (server, { playerId, outcome = 'sold', expectedBidId 
         secretBid.responses.length < secretBid.eligibleTeamIds.length)) {
       throw new RuleError('Wait for secret bidding to finish');
     }
-    // Responses are serialized by room. Equal bids keep the earlier submission.
-    for (const response of secretBid.responses) {
-      if (response.amount !== null && response.amount > soldPrice) {
-        soldPrice = response.amount;
-        winningBidder = { id: response.teamId };
+    const raises = secretBid.responses.filter((r) => r.amount !== null);
+    if (raises.length) {
+      soldPrice = Math.max(...raises.map((r) => r.amount));
+      const leaders = raises.filter((r) => r.amount === soldPrice).map((r) => r.teamId);
+      if (leaders.length > 1) {
+        const seconds = DEFAULT_TIMER_DURATION / 2;
+        Object.assign(server.currentAuction, {
+          currentBid: soldPrice, highestBidder: null,
+          secretBid: { id: uuidv4(), tieBreak: true, eligibleTeamIds: leaders, responses: [] },
+          timer: seconds, endsAt: new Date(Date.now() + seconds * 1000),
+        });
+        await server.save();
+        return { server };
       }
+      winningBidder = { id: leaders[0] };
+    } else if (secretBid.tieBreak) {
+      // All previous top bids remain binding if nobody can or wants to raise.
+      const tied = secretBid.eligibleTeamIds;
+      winningBidder = { id: tied[randomInt(tied.length)] };
     }
   }
   // The leading team or price may have changed since the host pressed Sell.
@@ -755,11 +773,11 @@ export const setLineup = async ({ serverId, teamId, lineup, previous }) => {
   const team = findTeamById(server, teamId);
   if (!team) throw new RuleError('Team not found');
   updateTeamMetrics(team, server.auctionRules?.roleRules ?? server.auctionSettings.roleRules);
-  if (previous !== undefined && (!Array.isArray(previous) || previous.length !== LINEUP_SIZE ||
+  if (previous !== undefined && (!Array.isArray(previous) || previous.length !== team.lineup.length ||
       team.lineup.some((id, index) => previous[index] !== id))) {
     throw new RuleError('Your XI changed before this move was saved. Check the current order and try again.');
   }
-  const error = lineupError(team.players, lineup);
+  const error = lineupError(team.players, lineup, team.lineup.length);
   if (error) throw new RuleError(error);
   team.lineup = lineup;
   updateTeamMetrics(team, server.auctionRules?.roleRules ?? server.auctionSettings.roleRules);

@@ -1,15 +1,17 @@
+import { fitIndex } from '../../server/services/standings.js';
 import { LockKeyhole, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuctionStore } from '../store/auctionStore';
 import { emitSetLineup } from '../hooks/useAuctionSocket';
 import { roleName, money } from '../lib/auction';
-import { positions, place, bestXI, fitValue } from '../lib/lineup';
+import { positionLabels, place, bestXI, fitValue } from '../lib/lineup';
 import { Portrait } from './shared';
 import type { Team, Player } from '../types/auction';
 
 export function MySquadCard({ team }: { team: Team }) {
   const { auctionSettings: settings, user, status, socketConnected } = useAuctionStore();
   const { players } = team;
+  const positions = positionLabels(team.lineup?.length ?? settings.playersPerTeam);
   const lineup = team.lineup ?? positions.map((_, index) => players[index]?.id ?? null);
   const starters = lineup.map((id) => players.find((p) => p.id === id));
   const bench = players.filter((player) => !lineup.includes(player.id));
@@ -19,7 +21,7 @@ export function MySquadCard({ team }: { team: Team }) {
   const lineupMode = settings.rankingMode === 'lineup';
   function row(player: Player | undefined, index: number) {
     const reserve = index < 0;
-    const fit = player?.fit?.[index];
+    const fit = player?.fit?.[fitIndex(index, lineup.length)];
     return (
       <li key={reserve ? player!.id : index} className={'slot' + (!player ? ' vacant' : '')}>
         <span className="slot-num">{reserve ? 'R' : String(index + 1).padStart(2, '0')}</span>
@@ -37,7 +39,7 @@ export function MySquadCard({ team }: { team: Team }) {
               {fit != null && (
                 <small
                   className={fit >= 85 ? 'lime' : ''}
-                  title={(fitValue(player, index) / 200).toFixed(2) + ' XI pts'}
+                  title={(fitValue(player, index, lineup.length) / 200).toFixed(2) + ' lineup pts'}
                 >
                   {fit}% fit
                 </small>
@@ -57,7 +59,7 @@ export function MySquadCard({ team }: { team: Team }) {
                 )}
                 {positions.map((label, i) => (
                   <option key={i} value={i}>
-                    {i + 1} · {label} {player.fit ? '(' + player.fit[i] + '%)' : ''}{' '}
+                    {i + 1} · {label} {player.fit ? '(' + player.fit[fitIndex(i, lineup.length)] + '%)' : ''}{' '}
                     {starters[i] && i !== index ? '↔ ' + starters[i]!.name : ''}
                   </option>
                 ))}
@@ -72,25 +74,25 @@ export function MySquadCard({ team }: { team: Team }) {
     <div className="squad-layout">
       <section className="card xi">
         <div className="section-head row spread">
-          <h2>Playing XI</h2>
+          <h2>Lineup · {lineup.length} positions</h2>
           {canEdit && players.length > 0 ? (
             <button
               className="text-link"
               disabled={!socketConnected}
-              onClick={() => emitSetLineup(bestXI(players), lineup)}
+              onClick={() => emitSetLineup(bestXI(players, lineup.length), lineup)}
             >
-              <Sparkles size={16} /> Auto-pick XI
+              <Sparkles size={16} /> Auto-pick
             </button>
           ) : locked ? (
             <span className="row muted">
-              <LockKeyhole size={16} /> XI locked
+              <LockKeyhole size={16} /> Lineup locked
             </span>
           ) : null}
         </div>
         {canEdit && players.length > 0 && (
           <p className="note">
             Select a position to move or swap a player. Changes save automatically. Auto-pick sets the
-            highest scoring XI.
+            highest scoring lineup.
           </p>
         )}
         {!players.length && (
@@ -120,7 +122,7 @@ export function MySquadCard({ team }: { team: Team }) {
             <b className={!lineupMode ? 'lime' : ''}>{team.totalPoints}</b>
           </div>
           <div>
-            <small>XI score</small>
+            <small>Lineup score</small>
             <b className={lineupMode ? 'lime' : ''}>{team.lineupPoints ?? 0}</b>
           </div>
           <div>
@@ -145,14 +147,14 @@ export function MySquadCard({ team }: { team: Team }) {
         ))}
         <p className="note">
           Extra keepers fill batting slots.{' '}
-          {lineupMode ? 'Ranked by XI score.' : 'Ranked by total points.'}
+          {lineupMode ? 'Ranked by Lineup score.' : 'Ranked by total points.'}
         </p>
         <details>
           <summary>How position fit works</summary>
           <p>
             Fit estimates where a player bats best using IPL batting history and role. Players without a
-            batting innings use their role. A starter earns half their AI Peak plus the other half scaled
-            by fit. Reserves only count towards total points.
+            batting innings use their role. A starter earns half their rating plus the other half scaled
+            by fit. Positions scale to the squad size.
           </p>
         </details>
       </aside>

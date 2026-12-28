@@ -66,7 +66,7 @@ export function Home() {
           <Link to="/rules#ratings">
             <Sparkles />
             <span>
-              <strong>AI Peak ratings</strong>
+              <strong>IPL player ratings</strong>
               <small>Explore the scoring</small>
             </span>
             <ChevronRight />
@@ -101,17 +101,22 @@ export function Rules() {
     [
       Radio,
       'Bid live',
-      'Raise by 10, 25 or 50 lakhs. At 10% of the starting budget, each eligible team gets one private bid or can pass. The highest bid wins after everyone replies or 30 seconds pass. The first submission wins a tie. If nobody raises, the public bid stands.',
+      'Raise by 10, 25 or 50 lakhs. With secret bidding off, bids stay public. If enabled, reaching 10% of the starting purse opens a 30-second private round, even with manual timing. Each eligible team can raise or pass. If nobody raises, the public bid stands.',
+    ],
+    [
+      Radio,
+      'Secret bid ties',
+      'The highest bid wins. If teams tie for the highest bid, only those teams get 15 seconds to bid at least ₹1 lakh more or pass. Each new tie repeats this step. If nobody raises, a random draw among the tied leaders decides who pays the tied price. Rounds close early when everyone responds.',
     ],
     [
       Sparkles,
-      'AI Peak ratings',
-      'A machine learning model trained on IPL Player of the Match awards evaluates each appearance. Every player earns points out of 100 for their strongest match. Open a profile to see the figures.',
+      'IPL player ratings',
+      'The host picks Best IPL match for the highest AI-rated performance or Overall IPL for career runs and wickets. Overall scores compare players within their role using 60% career output and 40% output per match adjusted for small samples. Both scales run to 100.',
     ],
     [
       Users,
-      'Arrange your XI',
-      'Use My squad to move a purchase to any position, even with an incomplete squad. Selecting an occupied slot swaps the players. New purchases take the first open slot, then join the reserves.',
+      'Arrange your lineup',
+      'Use My squad to move a purchase to any position, even with an incomplete squad. Selecting an occupied slot swaps the players. New purchases take the first open slot, with one slot per squad member, whether you have 7, 11, 15 or another size.',
     ],
     [
       ArrowLeftRight,
@@ -121,7 +126,7 @@ export function Rules() {
     [
       Trophy,
       'Decide the winner',
-      'Total points adds every player’s AI Peak. AI Playing XI counts only the eleven starters. Each earns half their rating plus the other half scaled by position fit. Teams with the same score share a rank. Everyone tied for first wins. You can edit your XI during trading and review. Once rankings are locked, all lineups are final.',
+      'Total points adds all player ratings. Lineup fit scores every position in the squad. Each player earns half their rating plus the other half scaled by position fit. Teams with the same score share a rank. Everyone tied for first wins. You can edit your lineup during trading and review. Once rankings are locked, all lineups are final.',
     ],
   ] as const;
   return (
@@ -131,7 +136,7 @@ export function Rules() {
         <h1 className="display">How to play</h1>
         <section className="card instructions">
           {steps.map(([Icon, title, body], i) => (
-            <article key={title} id={i === 3 ? 'ratings' : undefined}>
+            <article key={title} id={i === 4 ? 'ratings' : undefined}>
               <Icon />
               <div>
                 <h2>{title}</h2>

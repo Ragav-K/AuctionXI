@@ -349,3 +349,14 @@ test('server batting order survives review, room re-entry and final rankings', (
   assert.equal(state().teams[0].lineupPoints, 72.8);
   assert.equal(state().playerPool[0].status, 'sold');
 });
+
+test('lineups scale to the whole squad and preserve opener and tail fit', () => {
+  for (const size of [7, 15, 32]) {
+    const tail = player('tail', { points: 90, fit: [...Array(10).fill(0), 100] });
+    const squad = [tail, ...Array.from({ length: size - 1 }, (_, i) => player('p' + i))];
+    const lineup = bestXI(squad, size);
+    assert.equal(lineup.length, size);
+    assert.equal(new Set(lineup).size, size);
+    assert.equal(fitValue(tail, lineup.indexOf('tail'), size), 18000);
+  }
+});

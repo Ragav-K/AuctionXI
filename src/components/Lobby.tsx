@@ -95,7 +95,10 @@ export function Lobby() {
           Overseas<b>Up to {settings.maxForeignPlayers}</b>
         </span>
         <span>
-          Ranked by<b>{settings.rankingMode === 'lineup' ? 'AI Playing XI' : 'Total points'}</b>
+          Player points<b>{settings.pointsMode === 'overall' ? 'Overall IPL' : 'Best match'}</b>
+        </span>
+        <span>Secret bidding<b>{settings.secretBidding === false ? 'Off' : 'On'}</b></span>
+        <span>Ranked by<b>{settings.rankingMode === 'lineup' ? 'Lineup fit' : 'Total points'}</b>
         </span>
       </section>
     </div>
