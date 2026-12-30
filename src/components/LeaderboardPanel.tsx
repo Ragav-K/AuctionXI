@@ -3,6 +3,7 @@ import { ChevronDown, Trophy } from 'lucide-react';
 import { useAuctionStore } from '../store/auctionStore';
 import { money, standingsFor } from '../lib/auction';
 import { MySquadCard } from './MySquadCard';
+import { TeamReport } from './TeamReport';
 import { RemoveTeamButton } from './RemoveTeamButton';
 import { Portrait } from './shared';
 import { TradeHistory } from './TradingWindow';
@@ -77,7 +78,7 @@ export function LeaderboardPanel() {
             ? 'Lineups and rankings are locked.'
             : 'Lineup scores and rankings update whenever owners change their lineup.'
           : 'Total points add up each player’s rating.'}{' '}
-        Select a team to see its squad.
+        Select a team to see its {final ? 'report card and squad' : 'squad'}.
       </p>
       <div className={'card table' + (canRemove ? ' removable' : '') + (xi ? ' by-xi' : '')}>
         <div className="team-row heading">
@@ -125,7 +126,12 @@ export function LeaderboardPanel() {
               </button>
               <RemoveTeamButton teamId={team.id} teamName={team.name} />
             </div>
-            {open === team.id && <MySquadCard team={team} />}
+            {open === team.id && (
+              <>
+                {final && <TeamReport team={team} ranked={ranked} settings={settings} />}
+                <MySquadCard team={team} />
+              </>
+            )}
           </article>
         ))}
         {!teams.length && <p className="empty">No teams in this room.</p>}

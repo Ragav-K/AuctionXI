@@ -48,6 +48,7 @@ export interface Player {
   basePrice: number;
   currentTeam?: string;
   points?: number;
+  bowlingStyle?: string;
   stats: {
     firstYear?: number;
     lastYear?: number;
@@ -85,6 +86,7 @@ export interface AuctionRules {
 
 export interface AuctionSettings {
   noTeamLimit?: boolean;
+  playerHints?: boolean;
   secretBidding?: boolean;
   pointsMode?: 'peak' | 'overall';
   rankingMode?: 'points' | 'lineup';

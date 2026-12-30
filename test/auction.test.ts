@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { filterPlayers, orderedTeams, playerBlock, raise, standingsFor } from '../src/lib/auction';
 import { bestXI, fitValue, place } from '../src/lib/lineup';
+import { playerHint, suggestPlayer } from '../src/lib/scouting';
+import { teamReport } from '../src/lib/report';
 import type { AuctionSettings, Player, ServerState, Team } from '../src/types/auction';
 
 const player = (id: string, overrides: Partial<Player> = {}): Player => ({
@@ -348,6 +350,40 @@ test('server batting order survives review, room re-entry and final rankings', (
   assert.deepEqual(state().teams[0].lineup, lineup);
   assert.equal(state().teams[0].lineupPoints, 72.8);
   assert.equal(state().playerPool[0].status, 'sold');
+});
+
+test('report cards explain tied winners and possible gains without editing the final order', () => {
+  const batter = player('Opener', { fit: [100, 100, ...Array(9).fill(0)] });
+  const order = [...Array(10).fill(null), batter.id];
+  const entry = { ...team('a'), rank: 1, players: [batter], lineup: order, lineupPoints: 40, totalPoints: 80 };
+  const report = teamReport(entry, [entry, { ...entry, id: 'b' }], settings);
+  assert.match(report.result, /Joint winner/);
+  assert.equal(report.roles[0].points, 40);
+  assert.match(report.review, /add 40 points/);
+  assert.equal(order[10], batter.id);
+  const total = teamReport(entry, [entry], { ...settings, rankingMode: 'points' });
+  assert.equal(total.top.value, 80);
+  assert.match(total.review, /10 squad slots/);
+});
+
+test('recommendations follow open slots, affordability and overseas caps', () => {
+  const pool = [
+    player('sold', { status: 'sold', points: 100 }),
+    player('foreign', { isForeign: true, points: 99 }),
+    player('bat', { points: 90 }),
+    player('pace', { role: 'Bowler', bowlingStyle: 'Right-arm fast' }),
+  ];
+  const a = team('a', { foreignCount: 4 });
+  const b = team('b', { foreignCount: 4, batsmenCount: 4, budget: 0.5 });
+  const next = () => suggestPlayer(pool, [a, b], settings);
+  assert.equal(next()?.player.id, 'pace');
+  assert.equal(next()?.base, 0.4);
+  b.bowlersCount = 4;
+  assert.equal(next()?.player.id, 'bat');
+  a.budget = 0.1;
+  assert.equal(next(), undefined);
+  assert.equal(playerHint(pool[3]), 'Right-arm fast');
+  assert.match(playerHint(player('middle', { fit: [50, 50, 90, 100, 87, 50] })), /First to third down/);
 });
 
 test('lineups scale to the whole squad and preserve opener and tail fit', () => {

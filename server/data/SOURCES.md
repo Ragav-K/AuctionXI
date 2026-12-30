@@ -36,10 +36,19 @@ training. Its weight is set to zero when scoring individuals.
 
 Each player's strongest single match by weighted score becomes their
 `peak`, with the earliest appearance breaking a tie. `points` is the
-rounded value of `100 × sqrt(rank / number of players)`, ranking those peaks
-from lowest to highest and averaging tied ranks. The square root is a game
-design choice. These scores measure peak performances. Longer careers give
-players more chances to post a high score.
+rounded sum of 75 times the square root of the peak percentile (average ranks)
+and 25 times the nonnegative peak divided by the highest peak. This separates
+exceptional matches near the top. Overall IPL uses all match scores, with
+55% from cumulative impact percentile and 45% from adjusted rate percentile
+within each role. The rate divides impact by appearances plus ten.
+
+Bowling styles are normalized from the local player metadata exports (allmeta,
+squad26 and ESPN), joined by Cricsheet or Cricinfo ID. Additional checks cover
+[Niraj Patel](https://www.bcci.tv/players/9de3cd7b-9768-4cfb-8e70-a6ba9dc88019/niraj-patel/stats),
+[Ashutosh Sharma](https://www.cricbuzz.com/profiles/13497/ashutosh-sharma),
+[Satyanarayana Raju](https://www.mumbaiindians.com/players/111155-satyanarayana-raju-profile)
+and [Krish Bhagat](https://www.cricbuzz.com/profiles/1431875/krish-bhagat).
+The metadata stores style labels separately from batting order predictions.
 
 ## Batting position fit
 

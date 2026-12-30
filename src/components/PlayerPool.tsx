@@ -1,5 +1,6 @@
+import { suggestPlayer } from '../lib/scouting';
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, startTransition } from 'react';
-import { ArrowRight, ChevronRight, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, Search, Sparkles, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import catalogUrl from '../../server/data/players.json?url';
 import { roles, roleName, filterPlayers, money, playerBlock, raise } from '../lib/auction';
@@ -217,6 +218,12 @@ export const PlayerPool = memo(function PlayerPool({
     () => filterPlayers(pool, role, search, available),
     [pool, role, search, available]
   );
+  const teams = useAuctionStore(s => s.teams);
+  const settings = useAuctionStore(s => s.auctionSettings);
+  const canSuggest = useAuctionStore(s => s.user?.role === 'host' && !s.currentPlayer &&
+    (s.status === 'live' || s.status === 'waiting'));
+  const pick = useMemo(() => !isPublic && canSuggest ? suggestPlayer(poolView, teams, settings) : undefined,
+    [isPublic, canSuggest, poolView, teams, settings]);
   const selected = poolView.find((p) => p.id === id) ?? (mobile ? undefined : poolView[0]);
 
   useEffect(() => {
@@ -264,6 +271,17 @@ export const PlayerPool = memo(function PlayerPool({
             </button>
           ))}
         </div>
+        {pick && (
+          <button type="button" className="scout-pick" onClick={() => setId(pick.player.id)}>
+            <Sparkles size={19} />
+            <span>
+              <small>AI suggestion · {roleName(pick.player.role)}</small>
+              <b>{pick.player.name} · {pick.player.points} pts</b>
+              <small>{pick.count} {pick.count === 1 ? 'team has a slot and can bid' : 'teams have slots and can bid'} at a {money(pick.base)} base</small>
+            </span>
+            <ChevronRight size={18} />
+          </button>
+        )}
         <div className="list-heading">
           <span aria-live="polite">
             {poolView.length} {poolView.length === 1 ? 'player' : 'players'}

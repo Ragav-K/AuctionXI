@@ -96,7 +96,7 @@ export function Rules() {
     [
       Gavel,
       'Choose a player',
-      'The host can search the full IPL player pool, select a player and set a base price. The first wicketkeeper has a dedicated slot. Additional keepers fill batting slots.',
+      'The host can search or review an AI pick based on open slots, budgets and player ratings. Only the host starts bidding. Optional player hints show bowling style and estimated batting positions. The first wicketkeeper has a dedicated slot. Additional keepers fill batting slots.',
     ],
     [
       Radio,
@@ -111,7 +111,7 @@ export function Rules() {
     [
       Sparkles,
       'IPL player ratings',
-      'The host picks Best IPL match for the highest AI-rated performance or Overall IPL for career runs and wickets. Overall scores compare players within their role using 60% career output and 40% output per match adjusted for small samples. Both scales run to 100.',
+      'The host picks Best IPL match for the highest AI-rated performance or Overall IPL for career impact. AI considers runs, scoring pace, wickets, economy and fielding. Overall compares role peers by total impact (55%) and adjusted impact per match (45%). Both scales run to 100.',
     ],
     [
       Users,

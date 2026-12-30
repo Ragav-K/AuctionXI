@@ -260,8 +260,8 @@ export const createServer = async (req, res, next) => {
       ...(req.body.auctionRules ?? {}),
     });
 
-    const { secretBidding = true, pointsMode = 'peak' } = auctionSettings;
-    if (typeof secretBidding !== 'boolean' || !['peak', 'overall'].includes(pointsMode)) {
+    const { playerHints = true, secretBidding = true, pointsMode = 'peak' } = auctionSettings;
+    if (typeof playerHints !== 'boolean' || typeof secretBidding !== 'boolean' || !['peak', 'overall'].includes(pointsMode)) {
       throw new RuleError('Choose valid bidding and scoring options');
     }
     // Zero is the persisted no-limit marker. Check whether at least one squad
@@ -275,6 +275,7 @@ export const createServer = async (req, res, next) => {
       serverName: serverName.trim(),
       noTeamLimit,
       rankingMode,
+      playerHints,
       secretBidding,
       pointsMode,
       lineupSize: normalizedRules.playersPerTeam,

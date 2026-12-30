@@ -97,6 +97,7 @@ export function Lobby() {
         <span>
           Player points<b>{settings.pointsMode === 'overall' ? 'Overall IPL' : 'Best match'}</b>
         </span>
+        <span>Player hints<b>{settings.playerHints === false ? 'Off' : 'On'}</b></span>
         <span>Secret bidding<b>{settings.secretBidding === false ? 'Off' : 'On'}</b></span>
         <span>Ranked by<b>{settings.rankingMode === 'lineup' ? 'Lineup fit' : 'Total points'}</b>
         </span>

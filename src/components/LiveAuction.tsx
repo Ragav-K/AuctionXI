@@ -4,7 +4,7 @@ import { Gavel, LockKeyhole, TimerOff, ArrowRight } from 'lucide-react';
 import { emitBid, emitSecretBid, emitSellPlayer, emitUnsoldPlayer } from '../hooks/useAuctionSocket';
 import { useAuctionStore } from '../store/auctionStore';
 import { money, roleName, raise, playerBlock } from '../lib/auction';
-import { Portrait, PeakBadge, PlayerEvidence } from './shared';
+import { Portrait, PlayerHint, PeakBadge, PlayerEvidence } from './shared';
 
 function Countdown() {
   const { timer, auctionSettings, secretBid } = useAuctionStore();
@@ -237,6 +237,7 @@ export function LiveAuction() {
           <div className="live-name">
             <PeakBadge player={player} />
             <h1 className="display">{player.name}</h1>
+            <PlayerHint player={player} />
             <span>
               {roleName(player.role)} · {player.country || (player.isForeign ? 'Overseas' : 'India')}
             </span>

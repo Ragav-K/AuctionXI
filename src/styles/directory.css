@@ -416,3 +416,22 @@ body:has(dialog[open]) {
     font-size: 10px;
   }
 }
+
+.scout-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  margin-top: 14px;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid #51672d;
+  background: linear-gradient(110deg, #1b3029, #0c192b);
+  color: var(--lime);
+}
+.scout-pick:hover, .scout-pick:focus-visible { border-color: var(--lime); }
+.scout-pick span { display: grid; gap: 4px; flex: 1; }
+.scout-pick b { color: white; }
+.scout-pick small:last-child { color: var(--muted); }
+.scout-hint { margin: 5px 0; color: var(--lime); font-size: 14px; font-weight: 600; }

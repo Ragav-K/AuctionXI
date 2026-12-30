@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Info, LockKeyhole, Timer } from 'lucide-react';
+import { ArrowRight, Lightbulb, Info, LockKeyhole, Timer } from 'lucide-react';
 import { Field, FormPage } from './shared';
 import { useAuctionStore } from '../store/auctionStore';
 import { createServerApi } from '../services/api';
@@ -7,6 +7,7 @@ import { createServerApi } from '../services/api';
 export function CreateAuction() {
   const [timed, setTimed] = useState(true);
   const [noTeamLimit, setNoTeamLimit] = useState(false);
+  const [playerHints, setPlayerHints] = useState(true);
   const [secretBidding, setSecretBidding] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const [pointsMode, setPointsMode] = useState<'peak' | 'overall'>('peak');
@@ -45,6 +46,7 @@ export function CreateAuction() {
           budget,
           autoTimer: timed,
           rankingMode,
+          playerHints,
           secretBidding,
           pointsMode,
           noTeamLimit,
@@ -150,7 +152,7 @@ export function CreateAuction() {
           </div>
           <p className="note">{pointsMode === 'peak'
             ? 'AI rates each player’s strongest single match out of 100.'
-            : 'Career runs and wickets, weighted by total output and consistency within each role.'}</p>
+            : 'AI compares career impact and per-match performance with others in the same role.'}</p>
         </fieldset>
         <fieldset className="ranking">
           <legend>Rank teams by</legend>
@@ -188,6 +190,12 @@ export function CreateAuction() {
             30-second timer
             <small>{timed ? 'Restarts on every bid' : 'You decide when to close bidding'}</small>
           </span>
+          <i />
+        </button>
+        <button type="button" className="switch" role="switch" aria-checked={playerHints}
+          onClick={() => setPlayerHints(!playerHints)}>
+          <Lightbulb />
+          <span>Player hints<small>{playerHints ? 'Show bowling styles and batting positions' : 'Hide hints from teams'}</small></span>
           <i />
         </button>
         <div className="secret-setting">

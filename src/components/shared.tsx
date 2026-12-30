@@ -1,3 +1,4 @@
+import { playerHint } from '../lib/scouting';
 import { useAuctionStore } from '../store/auctionStore';
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { ArrowLeft, ArrowUpRight, Sparkles } from 'lucide-react';
@@ -187,7 +188,7 @@ export function PlayerEvidence({ player }: { player: Player }) {
       <details>
         <summary>{overall ? 'How overall points work' : 'How AI Peak works'}</summary>
         {overall ? (
-          <p>Each wicket counts as 22 runs. We compare players in the same role, weighting their career total percentile by 60% and their rate percentile by 40%. The rate divides output by matches plus ten to limit small samples.</p>
+          <p>AI scores each match using batting, economy, wickets and fielding. Within each role, 55% comes from total impact rank and 45% from impact per match rank. Ten extra matches in the denominator temper small samples.</p>
         ) : (
         <p>
           Our model learns from IPL Player of the Match awards. It scores each appearance using batting,
@@ -198,6 +199,12 @@ export function PlayerEvidence({ player }: { player: Player }) {
   );
 }
 
+export function PlayerHint({ player }: { player: Player }) {
+  const enabled = useAuctionStore(s => s.auctionSettings.playerHints !== false);
+  const hint = enabled && playerHint(player);
+  return hint ? <div className="scout-hint">{hint}</div> : null;
+}
+
 export function PlayerHeader({ player }: { player: Player }) {
   return (
     <div className="profile-head">
@@ -205,6 +212,7 @@ export function PlayerHeader({ player }: { player: Player }) {
       <div>
         <PeakBadge player={player} />
         <h2 className="display">{player.name}</h2>
+        <PlayerHint player={player} />
         <span>
           {roleName(player.role)} · {player.country || (player.isForeign ? 'Overseas' : 'India')}
         </span>

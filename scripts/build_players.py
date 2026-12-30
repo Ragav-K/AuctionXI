@@ -243,10 +243,13 @@ def rate_players(matches, matrix, weights):
     # Use personal peaks, not all appearances, as the reference population.
     ranks = rankdata([score for score, _ in best.values()], method="average")
     result = {}
-    for (pid, (_, row)), rank in zip(best.items(), ranks, strict=True):
-        points = round(100 * (rank / len(best)) ** 0.5)
+    ceiling = max(score for score, _ in best.values())
+    for (pid, (score, row)), rank in zip(best.items(), ranks, strict=True):
+        # Preserve peak ordering but distinguish exceptional games near the top.
+        points = round(75 * (rank / len(best)) ** 0.5 + 25 * max(0, score) / ceiling)
         peak = {k: v for k, v in row.items() if k not in {"id", "won", "outs", "position"}}
-        result[pid] = dict(points=points, stats=career(by_id[pid]), peak=peak)
+        result[pid] = dict(points=points, impact=sum(v for v, _ in by_id[pid]),
+                           stats=career(by_id[pid]), peak=peak)
     return result
 
 
@@ -312,9 +315,19 @@ def assemble(ratings, profiles, matches):
             raise ValueError(f"Missing identity for {pid}")
         player = {k: profile[k] for k in ("name", "role", "country", "isForeign", "image")}
         players.append(dict(id=pid, **player, **rating))
+    # Rank within roles so that infrequent batting opportunities don't punish bowlers.
+    for role in ROLES:
+        group = [p for p in players if p["role"] == role]
+        totals = [p.pop("impact") for p in group]
+        rates = [total / (p["stats"]["matches"] + 10) for p, total in zip(group, totals)]
+        for p, volume, rate in zip(group, rankdata(totals), rankdata(rates)):
+            p["overallPoints"] = round((55 * volume + 45 * rate) / len(group))
     fits, _ = position_fit(matches, profiles)
     for player in players:
         player["fit"] = fits[player["id"]]
+        style = profiles[player["id"]].get("bowlingStyle")
+        if style:
+            player["bowlingStyle"] = style
     return sorted(players, key=lambda p: (p["name"].casefold(), p["id"]))
 
 

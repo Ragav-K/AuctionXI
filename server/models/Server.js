@@ -37,6 +37,7 @@ const auctionSettingsSchema = new mongoose.Schema(
   {
     teamCount: Number,
     noTeamLimit: Boolean,
+    playerHints: { type: Boolean, default: true },
     secretBidding: { type: Boolean, default: true },
     pointsMode: { type: String, enum: ['peak', 'overall'], default: 'peak' },
     lineupSize: Number,

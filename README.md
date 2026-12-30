@@ -41,7 +41,7 @@ When the last sale fills every eligible squad, the room opens **Trades** automat
 
 ## Play and rank
 
-Choose Best IPL match (AI Peak, default) or Overall IPL. Overall compares role peers using 60% career output percentile and 40% adjusted rate percentile. Output is runs plus 22 per wicket. Divide by matches plus ten for the adjusted rate.
+Choose Best IPL match (AI Peak, default) or Overall IPL. Overall ranks AI impact within roles, weighting cumulative impact at 55% and impact divided by matches plus ten at 45%. In Players the host can review the suggested available player based on eligible teams, open positions and AI ratings. The player hints switch controls batting and bowling guidance.
 
 Owners can edit their lineup from **My squad** or their own row in **Standings** during bidding, trading and lineup review, including after opting out while trading is still open. Choosing an occupied position swaps the players. New purchases fill the first empty position and continue until every squad position is filled. A trade replaces the outgoing player in their current position when accepted. Auto-pick finds the highest scoring assignment from the entire squad.
 

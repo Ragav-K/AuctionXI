@@ -17,6 +17,7 @@ const playerSchema = new mongoose.Schema(
       default: 1,
     },
     points: Number,
+    bowlingStyle: String,
     fit: { type: [Number], default: undefined },
     description: String,
     stats: {
